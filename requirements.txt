@@ -1,0 +1,5 @@
+# Butuh Python >= 3.11
+# Catatan: nama paketnya `polyester-sdk`. `pip install polyester` memasang paket
+# lain (versi berbeda, tanpa class Polyester) dan import-nya akan gagal.
+polyester-sdk
+cryptography>=41

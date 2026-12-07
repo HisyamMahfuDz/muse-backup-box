@@ -1,0 +1,7 @@
+# Kredensial + state lokal — JANGAN PERNAH di-commit.
+api-key.json
+.env
+.venv/
+state/
+__pycache__/
+*.pyc
