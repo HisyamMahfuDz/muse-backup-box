@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LIVE_MISSIONS,
   isBlockedResponse,
   classifyMissionCall,
   cleanupGateFromStatus,
@@ -142,4 +143,52 @@ test('summarizeMissions: hitungan jujur run 2 (3 pass / 2 fail / 7 blocked)', ()
     { id: 'validator-publication', status: 'blocked' },
   ];
   assert.deepEqual(summarizeMissions(missions), { pass: 3, fail: 2, blocked: 7, skipped: 0, unknown: 0 });
+});
+
+// Urutan misi (perbaikan 8 Des 2026, izin user 17:37 WIB): 7 misi
+// yang selalu BLOCKED di run 2–4 harus dicoba SEBELUM epochs dan
+// htlc-refund; epochs + htlc-refund paling akhir supaya timeout
+// refund epoch + cleanupPending tidak memblokir misi lain.
+const PREVIOUSLY_BLOCKED = [
+  'htlc-claim', 'htlc-multisig', 'transfers', 'htlc-metadata',
+  'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
+];
+
+test('LIVE_MISSIONS: urutan persis — 7 misi terblokir sebelum epochs/htlc-refund', () => {
+  assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
+    'v1-result-codes',
+    'endpoints',
+    'transfer-insufficient',
+    'htlc-claim',
+    'htlc-multisig',
+    'transfers',
+    'htlc-metadata',
+    'htlc-broadcast',
+    'htlc-app-fees',
+    'validator-publication',
+    'epochs',
+    'htlc-refund',
+  ]);
+});
+
+test('LIVE_MISSIONS: epochs + htlc-refund dua terakhir, htlc-refund terakhir persis', () => {
+  const ids = LIVE_MISSIONS.map(m => m.id);
+  assert.equal(ids[ids.length - 2], 'epochs');
+  assert.equal(ids[ids.length - 1], 'htlc-refund');
+  for (const id of PREVIOUSLY_BLOCKED) {
+    assert.ok(ids.indexOf(id) < ids.indexOf('epochs'), `${id} harus sebelum epochs`);
+    assert.ok(ids.indexOf(id) < ids.indexOf('htlc-refund'), `${id} harus sebelum htlc-refund`);
+  }
+});
+
+test('LIVE_MISSIONS: 12 misi unik, confirmTnk/maxFee tidak berubah dari urutan lama', () => {
+  assert.equal(LIVE_MISSIONS.length, 12);
+  assert.equal(new Set(LIVE_MISSIONS.map(m => m.id)).size, 12);
+  const byId = Object.fromEntries(LIVE_MISSIONS.map(m => [m.id, m]));
+  // Nilai panel 0.2.16 yang sama seperti sebelum perubahan urutan.
+  assert.deepEqual(byId['epochs'], { id: 'epochs', confirmTnk: '0', maxFee: '0' });
+  assert.deepEqual(byId['htlc-refund'], { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' });
+  assert.deepEqual(byId['validator-publication'], { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' });
+  const totalMaxFee = LIVE_MISSIONS.reduce((s, m) => s + Number(m.maxFee), 0);
+  assert.equal(fmtTnk(totalMaxFee), '0.78'); // = fees di quote run 2–4
 });

@@ -23,12 +23,18 @@
 //      akan mengembalikan blocked — hentikan run LEBIH AWAL tanpa
 //      membelanjakan TNK apa pun.
 //   -> challenge_mission_run SEMUA misi live-testnet dalam budget
-//      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33):
-//      gratis dulu (v1-result-codes, epochs, endpoints), lalu
-//      berbayar menaik (transfer-insufficient 0,13; htlc-refund
-//      0,13; htlc-claim 0,16; htlc-multisig 0,16; transfers 0,19;
-//      htlc-metadata 0,29; htlc-broadcast 0,29; htlc-app-fees 0,39;
-//      validator-publication 0,42). SEQUENCING (perbaikan run
+//      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33).
+//      URUTAN (perbaikan 8 Des 2026, izin user 17:37 WIB — daftar
+//      persisnya LIVE_MISSIONS di mission-outcome.mjs):
+//      v1-result-codes, endpoints, transfer-insufficient, lalu 7
+//      misi yang selalu terblokir di run 2–4 (htlc-claim,
+//      htlc-multisig, transfers, htlc-metadata, htlc-broadcast,
+//      htlc-app-fees, validator-publication), dan epochs +
+//      htlc-refund PALING AKHIR — keduanya timeout menunggu signed
+//      refund epoch dan fail htlc-refund meninggalkan
+//      cleanupPending yang memblokir semua misi berikut, jadi
+//      tidak boleh jalan sebelum misi lain sempat dicoba.
+//      SEQUENCING (perbaikan run
 //      47999717288): SATU PER SATU; sesudah tiap misi poll
 //      mission_list sampai tidak ada 'running' (mission_stop bila
 //      macet) SEBELUM misi berikut — kalau tidak, misi yang masih
@@ -78,6 +84,7 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
+  LIVE_MISSIONS,
   isBlockedResponse,
   classifyMissionCall,
   cleanupGateFromStatus,
@@ -95,23 +102,10 @@ const EXPECTED_VERSION = '0.2.16';
 const RESULT_PATH = process.env.TRAC_RESULT_PATH || 'trac-autopilot-result.json';
 const POLL_INTERVAL_MS = 30_000;
 const POLL_MAX = 20;
-// Semua misi live-testnet + confirmTnk + max fee, dari panel app
-// 0.2.16 (hasil run 4, terverifikasi). Gratis dulu, lalu berbayar
-// menaik — supaya cakupan maksimal dalam budget.
-const LIVE_MISSIONS = [
-  { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
-  { id: 'epochs', confirmTnk: '0', maxFee: '0' },
-  { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
-  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
-  { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
-  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
-  { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
-  { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
-  { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
-  { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
-  { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
-  { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
-];
+// LIVE_MISSIONS (daftar + urutan + confirmTnk/maxFee) ada di
+// trac-test/mission-outcome.mjs supaya urutannya bisa di-unit-test:
+// 7 misi yang selalu terblokir jalan SEBELUM epochs/htlc-refund,
+// epochs + htlc-refund paling akhir (perbaikan 8 Des 2026).
 const MISSION_BUDGET_TNK = 1.59; // sisa budget autopilot 1,92 TNK dikurangi join validator 0,33 TNK (13:31 WIB). Total fee misi run ini tidak boleh melebihi ini.
 const BALANCE_FLOOR_TNK = 0.03; // saldo wallet tidak boleh turun di bawah ini (reserve unstake)
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
@@ -524,7 +518,9 @@ log('saldo awal Challenge:', result.startBalance);
 let feesSpent = 0;
 
 // 12. Jalankan SEMUA misi live-testnet dalam budget sisa 1,59 TNK
-//     (gratis dulu, lalu berbayar menaik), SATU PER SATU dengan
+//     (urutan LIVE_MISSIONS: 7 misi yang selalu terblokir sebelum
+//     epochs/htlc-refund, epochs + htlc-refund paling akhir),
+//     SATU PER SATU dengan
 //     sequencing ketat (pelajaran run 47999717288): sesudah tiap
 //     mission_run, poll mission_list sampai TIDAK ADA misi berstatus
 //     'running' SEBELUM misi berikut dimulai — mission_run hanya

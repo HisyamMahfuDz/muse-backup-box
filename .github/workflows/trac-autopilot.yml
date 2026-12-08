@@ -10,9 +10,13 @@
 # Lihat trac-test-result.json run 47994171034.
 #
 # YANG DIJALANKAN (semua misi live-testnet, SATU PER SATU):
-#   - v1-result-codes, epochs, endpoints (gratis) lalu berbayar
-#     menaik (transfer-insufficient 0,13 ... validator-publication
-#     0,42). SEBELUM tiap misi: quote dulu; total fee misi run ini
+#   - Urutan (perbaikan 8 Des 2026, izin user 17:37 WIB):
+#     v1-result-codes, endpoints, transfer-insufficient, lalu 7
+#     misi yang selalu terblokir (htlc-claim ... validator-
+#     publication 0,42), dan epochs + htlc-refund PALING AKHIR —
+#     timeout refund epoch + cleanupPending dari fail htlc-refund
+#     tidak boleh memblokir misi lain. SEBELUM tiap misi: cek
+#     saldo/budget; total fee misi run ini
 #     dibatasi 1,59 TNK (sisa budget autopilot 1,92 dikurangi join
 #     validator 0,33) DAN saldo tidak boleh turun di bawah 0,03 TNK.
 #     Misi yang quote-nya melebihi sisa -> dilewati + dicatat.

@@ -13,6 +13,36 @@
 //   (1,4); tool menuntut confirmTnk = total quote semua misi
 //   (1,08 = fees 0,78 + temporary 0,3).
 
+// Semua misi live-testnet + confirmTnk + max fee, dari panel app
+// 0.2.16 (terverifikasi run 4). URUTAN (perbaikan 8 Des 2026,
+// izin user 17:37 WIB): misi yang tidak memblokir dulu
+// (v1-result-codes, endpoints, transfer-insufficient), lalu 7 misi
+// yang SELALU terblokir di run 2–4 (htlc-claim, htlc-multisig,
+// transfers, htlc-metadata, htlc-broadcast, htlc-app-fees,
+// validator-publication), dan epochs + htlc-refund PALING AKHIR.
+// Alasan: epochs dan htlc-refund timeout menunggu signed refund
+// epoch; fail htlc-refund meninggalkan cleanupPending yang
+// memblokir semua mission_run berikut — jadi keduanya tidak boleh
+// jalan sebelum misi lain sempat dicoba. htlc-refund terakhir
+// persis (fail-nya yang menciptakan cleanupPending; fail epochs
+// terbukti tidak memblokir misi berikut di run 2).
+// Tidak ada ketergantungan urutan antar-misi yang terdokumentasi.
+// Nilai confirmTnk/maxFee TIDAK berubah dari urutan lama.
+export const LIVE_MISSIONS = [
+  { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
+  { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
+  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
+  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
+  { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
+  { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
+  { id: 'epochs', confirmTnk: '0', maxFee: '0' },
+  { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
+];
+
 export const MISSION_STATUSES = ['pass', 'fail', 'blocked', 'skipped'];
 
 const toNum = (v) => {
