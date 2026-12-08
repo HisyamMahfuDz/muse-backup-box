@@ -79,16 +79,13 @@ function pick(obj, ...keys) {
 await client.connect(transport);
 log('MCP connected');
 
-// 1. Refresh registry live (best effort — gagal pun lanjut, registry
-//    bundled sudah diganti salinan bertanda tangan 4 Des sebelum hub start).
-try {
-  const r = await call('hub_sources', { action: 'refresh', id: 'trac' }, 120_000);
-  log('hub_sources refresh:', JSON.stringify(r.parsed).slice(0, 300));
-  result.registry.refresh = r.parsed;
-} catch (e) {
-  log('hub_sources refresh gagal (lanjut dengan bundled):', e.message.slice(0, 300));
-  result.registry.refreshError = String(e.message).slice(0, 300);
-}
+// 1. JANGAN refresh registry live: refresh akan menarik katalog live
+//    (saat ini Challenge 0.2.20) dan menggantikan registry bundled
+//    4 Des yang sudah dipasang di langkah install (Challenge 0.2.16,
+//    versi yang sudah diaudit). Katalog yang dipakai = bundled pinned.
+//    (Pelajaran run 2: refresh di driver membuat hub_search hanya
+//    menemukan 0.2.20 sehingga driver exit 3.)
+result.registry.pinned = 'registry-20261204 (Challenge 0.2.16, tanda tangan terverifikasi)';
 
 // 2. Cari Challenge 0.2.16 di katalog.
 const search = await call('hub_search', { query: 'challenge' }, 120_000);
