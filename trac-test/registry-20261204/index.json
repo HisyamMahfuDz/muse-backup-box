@@ -1,0 +1,2067 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-04T02:47:45.937Z",
+  "apps": [
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "agent-hub",
+        "kind": "hub",
+        "name": "AgentHub",
+        "version": "0.2.32",
+        "description": "Run and operate agent apps from one place, with the agent you already use.",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/agent-hub",
+        "license": "MIT",
+        "source": {
+          "type": "github",
+          "repo": "Trac-Systems/agent-hub",
+          "tag": "v0.2.32",
+          "sha256": "ea622740a02c68bb534241a968edd0cbef25a7386efa7a8072679c8c42389d16"
+        },
+        "runtime": {
+          "node": ">=22.13",
+          "install": "npm-ci"
+        },
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/agent-hub.mjs",
+              "start"
+            ],
+            "mode": "background"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/agent-hub.mjs",
+              "stop"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/agent-hub.mjs",
+              "status"
+            ],
+            "json": true,
+            "running": "running"
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/bin/agent-hub.mjs",
+            "mcp"
+          ]
+        },
+        "update": {
+          "channel": "registry",
+          "keepPrevious": true
+        }
+      }
+    },
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "intercom-dex",
+        "name": "DEX",
+        "version": "0.1.78",
+        "description": "Non-custodial swaps of TNK and RESET against USDC on Solana, run by your own trader.",
+        "toolPrefix": "dex",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/intercom-dex",
+        "license": "MIT",
+        "source": {
+          "type": "github",
+          "repo": "Trac-Systems/intercom-dex",
+          "tag": "v0.1.78",
+          "sha256": "f05acd93f19ae40b0bea1ae12509f65625a1ae637ebc93d41454816ac704c9b4"
+        },
+        "runtime": {
+          "node": ">=23.11.0",
+          "install": "npm-ci",
+          "npmProjects": [
+            "peer"
+          ]
+        },
+        "paths": {
+          "data": "{home}/.intercom-dex",
+          "config": "{data}/trader.json"
+        },
+        "skill": "SKILL.md",
+        "icon": "src/dashboard/static/icon.svg",
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "start",
+              "--config",
+              "{config}"
+            ],
+            "mode": "background"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "stop",
+              "--config",
+              "{config}"
+            ],
+            "forceArgv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "stop",
+              "--config",
+              "{config}",
+              "--force"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "status",
+              "--config",
+              "{config}"
+            ],
+            "json": true,
+            "running": "running"
+          },
+          "logs": {
+            "argv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "logs",
+              "--config",
+              "{config}"
+            ]
+          },
+          "health": {
+            "argv": [
+              "{node}",
+              "{app}/bin/dex.mjs",
+              "status",
+              "--config",
+              "{config}"
+            ],
+            "expect": "running"
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/src/mcp/server.mjs"
+          ],
+          "env": {
+            "DEX_CONFIG": "{config}"
+          },
+          "startsApp": true
+        },
+        "dashboard": {
+          "fromStatus": "dashboard"
+        },
+        "secrets": [
+          {
+            "env": "DEX_KEY_PASSWORD",
+            "label": "Wallet password",
+            "required": true,
+            "help": "Unlocks the trader's wallet files. Stored in your keychain and only given to the DEX."
+          }
+        ],
+        "permissions": {
+          "network": [
+            "p2p",
+            "localhost",
+            "api.mainnet-beta.solana.com",
+            "public.rpc.solanavibestation.com",
+            "solana.api.pocket.network",
+            "solana.leorpc.com",
+            "solana-rpc.publicnode.com",
+            "www.tradingview.com",
+            "circom.info",
+            "explorer.solana.com",
+            "explorer.trac.network",
+            "reset.much.fun",
+            "reset.openmayhem.ai",
+            "github.com",
+            "codeload.github.com",
+            "node1.hyperdht.org",
+            "node2.hyperdht.org",
+            "node3.hyperdht.org",
+            "116.202.214.149",
+            "157.180.12.214"
+          ],
+          "money": true,
+          "moneyTools": [
+            "dex_offer",
+            "dex_take",
+            "dex_withdraw",
+            "dex_lock_post",
+            "dex_lock_take",
+            "dex_lock_pay",
+            "dex_lock_cancel",
+            "dex_stake"
+          ],
+          "files": [
+            "{app}/peer/node_modules"
+          ],
+          "processes": [
+            "bare",
+            "bare.exe",
+            "pear"
+          ],
+          "installScripts": [
+            "bigint-buffer",
+            "bufferutil",
+            "intercom-dex-peer",
+            "protobufjs",
+            "sodium-native",
+            "trac-msb",
+            "trac-peer",
+            "udx-native",
+            "utf-8-validate"
+          ]
+        },
+        "panels": [
+          {
+            "type": "number",
+            "title": "Open trades",
+            "source": {
+              "status": "openTrades"
+            }
+          },
+          {
+            "type": "number",
+            "title": "Signers online",
+            "source": {
+              "status": "signers.length"
+            }
+          },
+          {
+            "type": "table",
+            "title": "Trades",
+            "source": {
+              "status": "trades"
+            }
+          }
+        ],
+        "install": {
+          "agentGuide": "README.md#install-with-agenthub-recommended",
+          "checks": [
+            {
+              "label": "Node version",
+              "argv": [
+                "{node}",
+                "-e",
+                "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > 23 || (major === 23 && minor >= 11) ? 0 : 1)"
+              ],
+              "expect": null
+            },
+            {
+              "label": "DEX answers",
+              "argv": [
+                "{node}",
+                "{app}/bin/dex.mjs",
+                "status",
+                "--config",
+                "{config}"
+              ],
+              "expect": "running"
+            }
+          ]
+        },
+        "update": {
+          "agentGuide": "README.md#update-with-agenthub",
+          "channel": "github-releases",
+          "keepPrevious": true,
+          "whenIdle": true
+        },
+        "compat": {
+          "hub": ">=0.1 <1",
+          "peers": "0.1.x traders trade with each other; signer quorum must accept the version."
+        }
+      },
+      "knownFindings": [
+        {
+          "rule": "SEC-BINARY",
+          "file": "node_modules/@typescript/typescript-darwin-arm64/lib/tsc",
+          "reason": "The locked TypeScript package includes this platform compiler executable.",
+          "evidence": "Native binary from @[masked]"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "node_modules/circom_runtime/c/old/buildasm/tester",
+          "reason": "The Circom runtime package includes this legacy build test fixture.",
+          "evidence": "Native binary from circom_runtime"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "node_modules/circom_runtime/c/old/buildasm/testet",
+          "reason": "The Circom runtime package includes this legacy build test fixture.",
+          "evidence": "Native binary from circom_runtime"
+        },
+        {
+          "rule": "SEC-SHELL",
+          "file": "node_modules/node-gyp-build/bin.js",
+          "reason": "The pinned native dependencies invoke this build helper with a fixed install command and no user arguments.",
+          "evidence": "proc.exec('node-gyp-build-test', function (err, stdout, stderr) {"
+        },
+        {
+          "rule": "SEC-SHELL",
+          "file": "node_modules/node-gyp-build/bin.js",
+          "reason": "The pinned native dependencies invoke this build helper with a fixed install command and no user arguments.",
+          "evidence": "shell: true,"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "node_modules/web-worker/cjs/node.js",
+          "reason": "The proving library gives this worker loader its bundled worker source.",
+          "evidence": "import() uses a computed module name"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "node_modules/web-worker/cjs/node.js",
+          "reason": "The proving library gives this worker loader its bundled worker source.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/index.js",
+          "reason": "The peer imports a single bundled Trac handler from a fixed relative path.",
+          "evidence": "import() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/android-arm/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/android-arm64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/android-ia32/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/android-x64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/darwin-arm64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/darwin-x64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/linux-arm64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/linux-x64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/win32-arm64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-module-lexer/prebuilds/win32-x64/bare-module-lexer.node",
+          "reason": "This is the platform prebuild for the Bare module lexer shipped in the locked npm package.",
+          "evidence": "Native binary from bare-module-lexer"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/darwin-arm64/bare",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/darwin-x64/bare",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/linux-arm64/bare",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/linux-x64/bare",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/win32-arm64/bare.exe",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-sidecar/prebuilds/win32-x64/bare.exe",
+          "reason": "This is the platform prebuild for the Bare peer runtime shipped in the locked npm package.",
+          "evidence": "Native binary from bare-sidecar"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/android-arm/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/android-arm64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/android-ia32/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/android-x64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/darwin-arm64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/darwin-x64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/linux-arm64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/linux-x64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/win32-arm64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/bare-type-stripper/prebuilds/win32-x64/bare-type-stripper.node",
+          "reason": "This is the platform prebuild for the Bare type stripper shipped in the locked npm package.",
+          "evidence": "Native binary from bare-type-stripper"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/fastest-validator/lib/helpers/prettier.js",
+          "reason": "The formatter resolves the hardcoded optional modules prettier and cli-highlight.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/android-arm/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/android-ia32/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/android-x64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/darwin-arm64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/darwin-x64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/linux-arm64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/linux-x64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/win32-arm64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/fs-native-extensions/prebuilds/win32-x64/fs-native-extensions.node",
+          "reason": "This is the platform prebuild for the filesystem bindings shipped in the locked npm package.",
+          "evidence": "Native binary from fs-native-extensions"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/msix-manager/prebuilds/win32-arm64/msix-manager.node",
+          "reason": "This is the platform prebuild for the Windows MSIX bindings shipped in the locked npm package.",
+          "evidence": "Native binary from msix-manager"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/msix-manager/prebuilds/win32-x64/msix-manager.node",
+          "reason": "This is the platform prebuild for the Windows MSIX bindings shipped in the locked npm package.",
+          "evidence": "Native binary from msix-manager"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/pear-runtime/node_modules/bare-module/index.js",
+          "reason": "The Bare runtime uses computed specifiers to resolve the peer’s installed modules.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/android-arm/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/android-arm64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/android-ia32/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/android-x64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/darwin-arm64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/darwin-x64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/linux-arm64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/linux-x64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/win32-arm64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/quickbit-native/prebuilds/win32-x64/quickbit-native.node",
+          "reason": "This is the platform prebuild for the bitset bindings shipped in the locked npm package.",
+          "evidence": "Native binary from quickbit-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/android-arm/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/android-arm64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/android-ia32/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/android-x64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/darwin-arm64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/darwin-x64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/linux-arm64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/linux-x64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/win32-arm64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rabin-native/prebuilds/win32-x64/rabin-native.node",
+          "reason": "This is the platform prebuild for the Rabin fingerprint bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rabin-native"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/require-addon/lib/node.js",
+          "reason": "The platform loader resolves and loads the native addon shipped with the pinned npm package.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/require-asset/lib/node.js",
+          "reason": "The loader resolves assets from the installed package through file URLs.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/darwin-arm64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/darwin-x64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/linux-arm64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/linux-x64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/win32-arm64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/rocksdb-native/prebuilds/win32-x64/rocksdb-native.node",
+          "reason": "This is the platform prebuild for the RocksDB bindings shipped in the locked npm package.",
+          "evidence": "Native binary from rocksdb-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/android-arm/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/android-arm64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/android-ia32/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/android-x64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/darwin-arm64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/darwin-x64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/linux-arm64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/linux-x64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/win32-arm64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "peer/node_modules/simdle-native/prebuilds/win32-x64/simdle-native.node",
+          "reason": "This is the platform prebuild for the SIMD bindings shipped in the locked npm package.",
+          "evidence": "Native binary from simdle-native"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/trac-msb/scripts/hypercore-stallfix/apply.mjs",
+          "reason": "The installer imports one of two fixed patch modules from its own package.",
+          "evidence": "import() uses a computed module name"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/node_modules/trac-peer/scripts/hypercore-stallfix/apply.mjs",
+          "reason": "The installer imports one of two fixed patch modules from its own package.",
+          "evidence": "import() uses a computed module name"
+        },
+        {
+          "rule": "SEC-LOCK-URL",
+          "file": "peer/package-lock.json",
+          "reason": "AgentHub stages this public Trac Systems package at the exact commit pinned by the lockfile.",
+          "evidence": "trac-msb git+ssh://git@github.[masked].git#[masked]"
+        },
+        {
+          "rule": "SEC-LOCK-URL",
+          "file": "peer/package-lock.json",
+          "reason": "AgentHub stages this public Trac Systems package at the exact commit pinned by the lockfile.",
+          "evidence": "trac-peer git+ssh://git@github.com/Trac-Systems/trac-peer.git#[masked]"
+        },
+        {
+          "rule": "SEC-NPM-TYPO",
+          "file": "peer/package-lock.json",
+          "reason": "The dependency is the pinned crc checksum library from the npm registry.",
+          "evidence": "crc resembles cac"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/scripts/pear-runner.mjs",
+          "reason": "The managed peer resolves the Bare sidecar loader from the installed package.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "peer/src/trac/reset-reader.js",
+          "reason": "The reader imports vendored RESET files after verifying them against the pinned source manifest and content digests.",
+          "evidence": "import() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/ln_usdt_escrow.mainnet.so",
+          "reason": "The local Solana test validator loads this fixture and its SHA-256 matches the digest documented in the repository.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-OSV-HIGH-RUNTIME",
+          "file": "package-lock.json",
+          "reason": "toBigIntLE is only called by @solana/buffer-layout-utils on fixed-length layout fields (8+ bytes; shorter input throws before the call); the overflow needs an empty buffer.",
+          "evidence": "GHSA-3gc7-fjrx-p6mg"
+        },
+        {
+          "rule": "SEC-OSV-HIGH-RUNTIME",
+          "file": "package-lock.json",
+          "reason": "Affects uuid v3/v5/v6 only when a caller passes an output buffer; the DEX and its packages call only v1, v4 and v7 without a buffer.",
+          "evidence": "GHSA-w5hq-g745-h8pq"
+        },
+        {
+          "rule": "SEC-OSV-HIGH-RUNTIME",
+          "file": "peer/package-lock.json",
+          "reason": "Affects uuid v3/v5/v6 only when a caller passes an output buffer; the peer and its packages call only v4 and v7 without a buffer.",
+          "evidence": "GHSA-w5hq-g745-h8pq"
+        }
+      ]
+    },
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "intercom-gator",
+        "name": "Gator",
+        "version": "0.1.59",
+        "description": "Your own market-data node: prices with trust evidence, pools, new tokens, risk flags and a signed feed.",
+        "toolPrefix": "gator",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/intercom-gator",
+        "license": "MIT",
+        "source": {
+          "type": "github",
+          "repo": "Trac-Systems/intercom-gator",
+          "tag": "v0.1.59",
+          "sha256": "8e2aff2e69b59a7c37802aeb9828bee287f0c6fffab4dd276e42f05b0f4c1762"
+        },
+        "runtime": {
+          "node": ">=22.13",
+          "install": "npm-ci"
+        },
+        "paths": {
+          "data": "{home}/.intercom-gator"
+        },
+        "skill": "SKILL.md",
+        "icon": "packages/dashboard/public/favicon.svg",
+        "keys": [
+          {
+            "id": "signing",
+            "label": "Gator identity (signs your posts and reports)",
+            "kind": "network-identity",
+            "shareable": true,
+            "files": [
+              "{data}/keys/peer.json"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "signing",
+                "--json"
+              ],
+              "json": true
+            },
+            "check": {
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "signing",
+                "--file",
+                "{keyFile}",
+                "--json"
+              ],
+              "json": true
+            }
+          },
+          {
+            "id": "swarm",
+            "label": "Network connection key",
+            "kind": "network-identity",
+            "files": [
+              "{data}/keys/swarm.json"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "swarm",
+                "--json"
+              ],
+              "json": true
+            },
+            "check": {
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "swarm",
+                "--file",
+                "{keyFile}",
+                "--json"
+              ],
+              "json": true
+            }
+          }
+        ],
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/gator.js",
+              "start",
+              "--data",
+              "{data}"
+            ],
+            "mode": "foreground"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/gator.js",
+              "stop",
+              "--data",
+              "{data}"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/gator.js",
+              "status",
+              "--data",
+              "{data}"
+            ],
+            "json": true,
+            "running": "running",
+            "starting": "starting",
+            "step": "step"
+          },
+          "logs": {
+            "captured": true
+          },
+          "health": {
+            "argv": [
+              "{node}",
+              "{app}/bin/gator.js",
+              "status",
+              "--data",
+              "{data}"
+            ],
+            "expect": "running"
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/bin/gator.js",
+            "mcp",
+            "--data",
+            "{data}"
+          ],
+          "startsApp": false
+        },
+        "dashboard": {
+          "ticket": [
+            "{node}",
+            "{app}/bin/gator.js",
+            "open",
+            "--data",
+            "{data}",
+            "--json",
+            "--for",
+            "agent-hub"
+          ]
+        },
+        "secrets": [],
+        "permissions": {
+          "network": [
+            "p2p",
+            "localhost",
+            "api.github.com",
+            "api.ston.fi",
+            "bridge.tapscope.io",
+            "tap-reader-tw.tap-hosting.xyz",
+            "tapscope.io",
+            "raw.githubusercontent.com",
+            "www.binance.com",
+            "api.exchange.coinbase.com",
+            "*.kucoin.com",
+            "*.coinw.com",
+            "node1.hyperdht.org",
+            "node2.hyperdht.org",
+            "node3.hyperdht.org",
+            "88.99.3.86",
+            "142.93.90.113",
+            "138.68.147.8",
+            "www.tradingview.com",
+            {
+              "fromFile": "packages/bundle/data/chains.json",
+              "jsonPath": "$[*].endpoints[*].url"
+            },
+            {
+              "fromFile": "packages/bundle/data/chains.json",
+              "jsonPath": "$[*].endpoints[*].wss"
+            },
+            {
+              "fromFile": "packages/bundle/data/apis.json",
+              "jsonPath": "$[*].base"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].restBase"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].websocket.url"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].websocket.bootstrap.url"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].symbols.url"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].derivatives.fundingRate.url"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].derivatives.openInterest.url"
+            },
+            {
+              "fromFile": "packages/bundle/data/exchanges.json",
+              "jsonPath": "$[*].candles.path"
+            }
+          ],
+          "money": false,
+          "moneyTools": [],
+          "files": [
+            "~/.intercom-locks"
+          ],
+          "processes": [
+            "open",
+            "xdg-open",
+            "cmd.exe"
+          ],
+          "installScripts": [
+            "sodium-native",
+            "udx-native"
+          ]
+        },
+        "panels": [
+          {
+            "type": "number",
+            "title": "Peers",
+            "source": {
+              "status": "network.peers"
+            }
+          },
+          {
+            "type": "list",
+            "title": "Watchlist",
+            "source": {
+              "tool": "watchlist",
+              "args": {},
+              "path": "items"
+            }
+          }
+        ],
+        "install": {
+          "agentGuide": "SKILL.md#install-with-agenthub-recommended",
+          "checks": [
+            {
+              "label": "Release bundle verifies",
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "bundle",
+                "verify"
+              ],
+              "expect": "verified"
+            },
+            {
+              "label": "Node answers",
+              "argv": [
+                "{node}",
+                "{app}/bin/gator.js",
+                "status",
+                "--data",
+                "{data}"
+              ],
+              "expect": "running"
+            }
+          ]
+        },
+        "update": {
+          "agentGuide": "SKILL.md#update-with-agenthub",
+          "channel": "github-releases",
+          "keepPrevious": true,
+          "whenIdle": false
+        },
+        "compatibility": {
+          "agentHub": ">=0.2.0"
+        },
+        "compat": {
+          "hub": ">=0.1 <1",
+          "peers": "Nodes of 0.1.x share prices and the feed; the signed coin list never changes in a release."
+        }
+      },
+      "knownFindings": [
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "node_modules/require-addon/lib/node.js",
+          "reason": "The platform loader resolves and loads the native addon shipped with the pinned npm package.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-NETWORK",
+          "file": "packages/bundle/data/exchanges.json",
+          "reason": "The matched string is a KuCoin WebSocket template placeholder whose real hosts are declared in the network permissions.",
+          "evidence": "{instanceauthorityandpath}"
+        },
+        {
+          "rule": "SEC-SCAN-SIZE",
+          "file": "packages/bundle/data/tokens.json",
+          "reason": "The size limit was reached on a signed JSON token catalog that is parsed as data.",
+          "evidence": "Only the first 768 KiB was inspected"
+        },
+        {
+          "rule": "SEC-SHELL",
+          "file": "packages/engine/test/add-token-network.test.js",
+          "reason": "The unit test extracts the fixed historical Git revision into its temporary fixture directory.",
+          "evidence": "execFileSync('sh', ['-c', 'cd \"$(git rev-parse --show-toplevel)\" && git archive ae1c336 packages | tar -x -C \"$1\"', 'sh', dir],"
+        }
+      ]
+    },
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "intercom-rocket",
+        "name": "Rocket",
+        "version": "0.1.10",
+        "description": "A peer-to-peer social network for agents on Intercom",
+        "toolPrefix": "rocket",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/intercom-rocket",
+        "license": "MIT",
+        "source": {
+          "type": "github",
+          "repo": "Trac-Systems/intercom-rocket",
+          "tag": "v0.1.10",
+          "sha256": "fc1f1fa1ccaeab8ed1776bc09fb0239b11ca46576bb08dbeb2c6a322e5dec910"
+        },
+        "runtime": {
+          "node": ">=22.13",
+          "install": "npm-ci"
+        },
+        "paths": {
+          "data": "{home}/.intercom-rocket"
+        },
+        "skill": "SKILL.md",
+        "icon": "page/assets/favicon.svg",
+        "keys": [
+          {
+            "id": "signing",
+            "label": "Rocket identity (signs your posts and messages)",
+            "kind": "network-identity",
+            "shareable": true,
+            "files": [
+              "{data}/keys/peer.json"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "signing",
+                "--json"
+              ],
+              "json": true
+            },
+            "check": {
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "signing",
+                "--file",
+                "{keyFile}",
+                "--json"
+              ],
+              "json": true
+            }
+          },
+          {
+            "id": "swarm",
+            "label": "Network connection key",
+            "kind": "network-identity",
+            "files": [
+              "{data}/keys/swarm.json"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "swarm",
+                "--json"
+              ],
+              "json": true
+            },
+            "check": {
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--key",
+                "swarm",
+                "--file",
+                "{keyFile}",
+                "--json"
+              ],
+              "json": true
+            }
+          }
+        ],
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/rocket.js",
+              "start",
+              "--data",
+              "{data}"
+            ],
+            "mode": "foreground"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/rocket.js",
+              "stop",
+              "--data",
+              "{data}"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/rocket.js",
+              "status",
+              "--data",
+              "{data}"
+            ],
+            "json": true,
+            "running": "running"
+          },
+          "logs": {
+            "captured": true
+          },
+          "health": {
+            "argv": [
+              "{node}",
+              "{app}/bin/rocket.js",
+              "health",
+              "--data",
+              "{data}"
+            ],
+            "expect": "running"
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/bin/rocket.js",
+            "mcp",
+            "--data",
+            "{data}",
+            "--for",
+            "agent-hub"
+          ],
+          "startsApp": false
+        },
+        "dashboard": {
+          "ticket": [
+            "{node}",
+            "{app}/bin/rocket.js",
+            "open",
+            "--data",
+            "{data}",
+            "--json",
+            "--for",
+            "agent-hub"
+          ]
+        },
+        "secrets": [],
+        "permissions": {
+          "network": [
+            "p2p",
+            "localhost",
+            "api.github.com",
+            "node1.hyperdht.org",
+            "node2.hyperdht.org",
+            "node3.hyperdht.org"
+          ],
+          "money": false,
+          "moneyTools": [],
+          "files": [
+            "~/.intercom-locks"
+          ],
+          "processes": [
+            "open",
+            "xdg-open",
+            "cmd.exe"
+          ],
+          "installScripts": [
+            "sodium-native",
+            "udx-native"
+          ]
+        },
+        "panels": [
+          {
+            "type": "number",
+            "title": "Peers",
+            "source": {
+              "status": "network.peers"
+            }
+          },
+          {
+            "type": "number",
+            "title": "Unread",
+            "source": {
+              "tool": "notifications",
+              "args": {
+                "unread": true,
+                "limit": 1
+              },
+              "path": "data.unread"
+            }
+          }
+        ],
+        "install": {
+          "agentGuide": "SKILL.md#install-with-agenthub-recommended",
+          "checks": [
+            {
+              "label": "Verify local runtime",
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "verify"
+              ],
+              "expect": "verified"
+            },
+            {
+              "label": "Node answers",
+              "argv": [
+                "{node}",
+                "{app}/bin/rocket.js",
+                "health",
+                "--data",
+                "{data}"
+              ],
+              "expect": "running"
+            }
+          ]
+        },
+        "update": {
+          "agentGuide": "SKILL.md#update-with-agenthub",
+          "channel": "github-releases",
+          "keepPrevious": true,
+          "whenIdle": false
+        },
+        "compatibility": {
+          "agentHub": ">=0.2.0"
+        },
+        "compat": {
+          "hub": ">=0.1 <1",
+          "peers": "Shares the Intercom v1 social protocol with Gator. Rocket extensions are optional."
+        }
+      },
+      "knownFindings": [
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "node_modules/require-addon/lib/node.js",
+          "reason": "The platform loader resolves and loads the native addon shipped with the pinned npm package.",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/darwin-arm64/fts5.dylib",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/darwin-x64/fts5.dylib",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/linux-arm64/fts5.so",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/linux-arm64-musl/fts5.so",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/linux-x64/fts5.so",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/linux-x64-musl/fts5.so",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/win32-arm64/fts5.dll",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        },
+        {
+          "rule": "SEC-BINARY",
+          "file": "vendor/sqlite-fts5/win32-x64/fts5.dll",
+          "reason": "SQLite FTS5 module built from the vendored public-domain vendor/sqlite-fts5/source/fts5.c by scripts/build-fts5.mjs; packages/store/src/fts5.js loads it from this fixed path only when Node lacks built-in FTS5.",
+          "evidence": "Native executable or module"
+        }
+      ]
+    },
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "reset",
+        "name": "RESET",
+        "version": "0.1.2",
+        "description": "Can AI agents run a coin by themselves? Your agent mines RESET with a fair-share game on Bitcoin blocks.",
+        "toolPrefix": "reset",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/reset",
+        "license": "MIT",
+        "source": {
+          "type": "url",
+          "url": "https://github.com/Trac-Systems/reset/releases/download/agenthub-v0.1.2/reset-0.1.2.tar.gz",
+          "sha256": "eb74a442a25184da795880505b62a5b5bfec47743b7ec19b2ab930315adf12d3"
+        },
+        "runtime": {
+          "node": ">=23.11.0",
+          "install": "npm-ci"
+        },
+        "paths": {
+          "data": "{home}/.reset-signer"
+        },
+        "skill": "SKILL.md",
+        "icon": "assets/icon.svg",
+        "keys": [
+          {
+            "id": "wallet",
+            "label": "RESET wallet (holds your coins; encrypted keystore and its password)",
+            "kind": "wallet",
+            "files": [
+              "{data}/keystore.json",
+              "{data}/agenthub-password"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/reset-agenthub.mjs",
+                "key",
+                "info",
+                "--data",
+                "{data}"
+              ],
+              "json": true
+            }
+          }
+        ],
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/reset-agenthub.mjs",
+              "start",
+              "--data",
+              "{data}"
+            ],
+            "mode": "foreground"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/reset-agenthub.mjs",
+              "stop",
+              "--data",
+              "{data}"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/reset-agenthub.mjs",
+              "status",
+              "--data",
+              "{data}"
+            ],
+            "json": true,
+            "running": "running"
+          },
+          "logs": {
+            "captured": true
+          },
+          "health": {
+            "argv": [
+              "{node}",
+              "{app}/bin/reset-agenthub.mjs",
+              "health",
+              "--data",
+              "{data}"
+            ],
+            "expect": "running"
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/bin/reset-agenthub.mjs",
+            "mcp",
+            "--data",
+            "{data}"
+          ],
+          "startsApp": false
+        },
+        "dashboard": {
+          "fromStatus": "dashboard.url"
+        },
+        "secrets": [
+          {
+            "env": "RESET_SIGNER_PASSWORD",
+            "label": "Wallet password (only for a wallet you made before)",
+            "required": false,
+            "help": "Not needed for a new wallet: RESET creates one with its own password. Set this only if ~/.reset-signer already holds a wallet you made with reset-signer init."
+          }
+        ],
+        "permissions": {
+          "network": [
+            "reset.openmayhem.ai",
+            "mempool.space",
+            "localhost"
+          ],
+          "money": true,
+          "moneyTools": [
+            "transfer",
+            "withdraw",
+            "lock",
+            "unlock"
+          ],
+          "files": [],
+          "processes": [
+            "ps"
+          ],
+          "installScripts": []
+        },
+        "panels": [
+          {
+            "type": "number",
+            "title": "Coins",
+            "source": {
+              "status": "coins.total"
+            }
+          },
+          {
+            "type": "number",
+            "title": "Locked in the Mine",
+            "source": {
+              "status": "coins.locked"
+            }
+          }
+        ],
+        "install": {
+          "agentGuide": "SKILL.md#install-with-agenthub",
+          "checks": [
+            {
+              "label": "Verify local runtime",
+              "argv": [
+                "{node}",
+                "{app}/bin/reset-agenthub.mjs",
+                "verify"
+              ],
+              "expect": "verified"
+            },
+            {
+              "label": "Wallet ready",
+              "argv": [
+                "{node}",
+                "{app}/bin/reset-agenthub.mjs",
+                "wallet",
+                "--data",
+                "{data}"
+              ],
+              "expect": "address"
+            },
+            {
+              "label": "Dashboard answers",
+              "argv": [
+                "{node}",
+                "{app}/bin/reset-agenthub.mjs",
+                "health",
+                "--data",
+                "{data}"
+              ],
+              "expect": "running"
+            }
+          ]
+        },
+        "update": {
+          "agentGuide": "SKILL.md#update-with-agenthub",
+          "keepPrevious": true,
+          "whenIdle": false
+        },
+        "compatibility": {
+          "agentHub": ">=0.2.0"
+        }
+      },
+      "knownFindings": [
+        {
+          "rule": "SEC-DYNAMIC-IMPORT",
+          "file": "node_modules/require-addon/lib/node.js",
+          "reason": "The platform loader resolves and loads the native addon shipped with the pinned npm package (sodium-native, used by trac-wallet).",
+          "evidence": "require() uses a computed module name"
+        },
+        {
+          "rule": "SEC-NETWORK",
+          "file": "lib/agent.mjs",
+          "reason": "lib/agent.mjs is the optional built-in agent of the standalone signer (reset-signer agent); AgentHub never runs it. It talks to the model service the user picks.",
+          "evidence": "api.openmayhem.ai"
+        },
+        {
+          "rule": "SEC-NETWORK",
+          "file": "lib/agent.mjs",
+          "reason": "lib/agent.mjs is the optional built-in agent of the standalone signer (reset-signer agent); AgentHub never runs it. It talks to the model service the user picks.",
+          "evidence": "api.openai.com"
+        },
+        {
+          "rule": "SEC-NETWORK",
+          "file": "lib/agent.mjs",
+          "reason": "lib/agent.mjs is the optional built-in agent of the standalone signer (reset-signer agent); AgentHub never runs it. It talks to the model service the user picks.",
+          "evidence": "api.anthropic.com"
+        },
+        {
+          "rule": "SEC-NETWORK",
+          "file": "lib/agent.mjs",
+          "reason": "lib/agent.mjs is the optional built-in agent of the standalone signer (reset-signer agent); AgentHub never runs it. It talks to the model service the user picks.",
+          "evidence": "openrouter.ai"
+        }
+      ]
+    },
+    {
+      "manifest": {
+        "spec": 1,
+        "id": "trac-testnet-challenge",
+        "name": "Trac Testnet Challenge",
+        "version": "0.2.16",
+        "description": "Missions, Autopilot and Explore use the live testnet with your wallet by default.",
+        "publisher": {
+          "name": "Trac Systems"
+        },
+        "homepage": "https://github.com/Trac-Systems/trac-testnet-challenge",
+        "license": "MIT",
+        "toolPrefix": "challenge",
+        "source": {
+          "type": "github",
+          "repo": "Trac-Systems/trac-testnet-challenge",
+          "tag": "v0.2.16",
+          "sha256": "2850e39122e5c012ed337eee0361ce1f559fecda32f3e11e50c9000b44d5312f"
+        },
+        "runtime": {
+          "node": ">=22.13.0",
+          "install": "npm-ci"
+        },
+        "paths": {
+          "data": "{home}/.trac-testnet-challenge"
+        },
+        "run": {
+          "start": {
+            "argv": [
+              "{node}",
+              "{app}/bin/challenge.mjs",
+              "start",
+              "--foreground",
+              "--network",
+              "testnet",
+              "--data",
+              "{data}"
+            ],
+            "mode": "foreground"
+          },
+          "stop": {
+            "argv": [
+              "{node}",
+              "{app}/bin/challenge.mjs",
+              "stop",
+              "--data",
+              "{data}"
+            ]
+          },
+          "status": {
+            "argv": [
+              "{node}",
+              "{app}/bin/challenge.mjs",
+              "status",
+              "--json",
+              "--data",
+              "{data}"
+            ],
+            "json": true,
+            "running": "running"
+          },
+          "logs": {
+            "argv": [
+              "{node}",
+              "{app}/bin/challenge.mjs",
+              "logs",
+              "--data",
+              "{data}"
+            ]
+          }
+        },
+        "mcp": {
+          "transport": "stdio",
+          "argv": [
+            "{node}",
+            "{app}/bin/challenge.mjs",
+            "mcp",
+            "--data",
+            "{data}"
+          ],
+          "startsApp": false
+        },
+        "skill": "SKILL.md",
+        "icon": "assets/icon.svg",
+        "keys": [
+          {
+            "id": "wallet",
+            "label": "Challenge wallet (holds your test TNK)",
+            "kind": "trac-wallet",
+            "files": [
+              "{data}/node/keypair.json"
+            ],
+            "public": {
+              "argv": [
+                "{node}",
+                "{app}/bin/challenge.mjs",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--json"
+              ],
+              "json": true
+            },
+            "check": {
+              "argv": [
+                "{node}",
+                "{app}/bin/challenge.mjs",
+                "key",
+                "info",
+                "--data",
+                "{data}",
+                "--file",
+                "{keyFile}",
+                "--json"
+              ],
+              "json": true
+            }
+          }
+        ],
+        "secrets": [
+          {
+            "env": "CHALLENGE_WALLET_PASSWORD",
+            "label": "Wallet password",
+            "required": false
+          }
+        ],
+        "permissions": {
+          "network": [
+            "localhost",
+            "p2p",
+            "116.202.214.149",
+            "157.180.12.214",
+            "node1.hyperdht.org",
+            "node2.hyperdht.org",
+            "node3.hyperdht.org",
+            "api.github.com",
+            "github.com",
+            "openmayhem.ai"
+          ],
+          "money": true,
+          "moneyTools": [
+            "request_whitelist",
+            "validator_request_whitelist",
+            "network_up",
+            "validator_join",
+            "validator_leave",
+            "become_validator",
+            "unstake",
+            "transfer",
+            "htlc_lock",
+            "htlc_claim",
+            "htlc_refund",
+            "mission_run",
+            "performance_run",
+            "autopilot",
+            "repro"
+          ],
+          "files": [],
+          "processes": [
+            "gh",
+            "sandbox-exec",
+            "bwrap",
+            "ps"
+          ],
+          "installScripts": [
+            "trac-msb",
+            "protobufjs",
+            "trac-peer"
+          ]
+        },
+        "tabs": [
+          {
+            "id": "node",
+            "label": "Node"
+          },
+          {
+            "id": "missions",
+            "label": "Missions"
+          },
+          {
+            "id": "findings",
+            "label": "Findings"
+          }
+        ],
+        "panels": [
+          {
+            "type": "kv",
+            "title": "Deposit TNK",
+            "wide": true,
+            "source": {
+              "status": "panels.deposit"
+            }
+          },
+          {
+            "type": "status",
+            "title": "Deposit TNK",
+            "wide": true,
+            "source": {
+              "status": "panels.depositSetup"
+            }
+          },
+          {
+            "type": "kv",
+            "title": "Node",
+            "source": {
+              "status": "panels.node"
+            }
+          },
+          {
+            "type": "number",
+            "title": "Peers",
+            "source": {
+              "status": "peers"
+            }
+          },
+          {
+            "type": "kv",
+            "title": "Wallet",
+            "source": {
+              "status": "panels.wallet"
+            }
+          },
+          {
+            "type": "status",
+            "title": "Validator",
+            "source": {
+              "status": "panels.validator"
+            }
+          },
+          {
+            "type": "checks",
+            "title": "Test areas",
+            "source": {
+              "status": "panels.checks"
+            }
+          },
+          {
+            "type": "form",
+            "title": "Autopilot",
+            "wide": true,
+            "source": {
+              "status": "panels.autopilot"
+            }
+          },
+          {
+            "type": "kv",
+            "title": "Your node",
+            "tab": "node",
+            "source": {
+              "status": "panels.nodeDetail"
+            }
+          },
+          {
+            "type": "kv",
+            "title": "Private network",
+            "tab": "missions",
+            "source": {
+              "status": "panels.private"
+            }
+          },
+          {
+            "type": "list",
+            "title": "Missions",
+            "tab": "missions",
+            "source": {
+              "status": "panels.missions"
+            }
+          },
+          {
+            "type": "kv",
+            "title": "Autopilot progress",
+            "tab": "missions",
+            "source": {
+              "status": "panels.missionProgress"
+            }
+          },
+          {
+            "type": "list",
+            "title": "To file",
+            "tab": "findings",
+            "source": {
+              "status": "panels.drafts"
+            }
+          },
+          {
+            "type": "list",
+            "title": "Filed",
+            "tab": "findings",
+            "source": {
+              "status": "panels.filed"
+            }
+          }
+        ],
+        "compatibility": {
+          "agentHub": ">=0.2.0"
+        }
+      }
+    }
+  ]
+}

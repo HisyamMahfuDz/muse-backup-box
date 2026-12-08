@@ -1,0 +1,185 @@
+# GitHub Actions test: apakah node Trac sync di runner GitHub?
+#
+# STATUS: AKTIF — user menjawab YA 2026-12-08 12:09 WIB ("Lanjutkan github").
+# Workflow_dispatch saja, tes sekali, lalu hapus/disable.
+#
+# MASALAH YANG DIUJI
+# - Node Trac (Challenge app di dalam AgentHub) di VM utama 0 peer sejak
+#   instalasi 2 Des 2026 karena UDP egress VM diblokir total — peer
+#   discovery MSB memakai HyperDHT (UDP). Bootstrap (pinned di
+#   src/rails.mjs): 116.202.214.149:10001, 157.180.12.214:10001,
+#   node1/2/3.hyperdht.org:49737.
+# - Join validator (0,33 TNK) tertahan gate sync: quote menolak
+#   "Wait for signed public testnet state before spending TNK."
+# - Wallet Challenge SUDAH whitelisted (#105 ditutup 4 Des) dan punya
+#   2 TNK on-chain — yang kurang hanya sync.
+#
+# TUJUAN TES: jawab YA/TIDAK apakah node bisa sync di GitHub runner.
+# Bila YA, misi autopilot (22 misi) + join validator bisa jalan dari
+# runner. Bila TIDAK, jalur GitHub gugur dan opsi tersisa hanya
+# menunggu jawaban issue #110 (jalur sync TCP/HTTP).
+#
+# DESAIN: dua fase dalam satu workflow (workflow_dispatch saja).
+#   Fase 1 (murah, ~2 menit): probe UDP mentah ke 5 bootstrap +
+#     KONTROL DNS ke 8.8.8.8:53 (query DNS asli). Kontrol ini penting:
+#     node HyperDHT mengabaikan datagram sampah tanpa membalas, jadi
+#     0/5 bootstrap saja TIDAK membuktikan UDP diblokir — DNS yang
+#     juga mati baru membuktikannya. Gate Fase 2: bootstrap>0 ATAU DNS
+#     membalas. Bila keduanya mati -> STOP, laporkan TIDAK.
+#   Fase 2 (hanya bila Fase 1 lolos): instal AgentHub 0.2.32 + Challenge
+#     0.2.16, buat wallet TEST BARU di runner, amati peers/synced
+#     sampai ~10 mnt. Lihat trac-test/install-and-observe.mjs.
+#
+# REGISTRY: registry live saat ini (8 Des) hanya berisi Challenge 0.2.20
+# (0.2.16 sudah tidak terdaftar), jadi instalasi memakai salinan
+# registry bertanda tangan 4 Des 2026 (trac-test/registry-20261204/,
+# tag list-20261204-024753). Tanda tangan Ed25519 sudah diverifikasi
+# terhadap kunci pinned SEBELUM push, dan hub sendiri memverifikasi
+# tanda tangan itu lagi saat memuat registry — mekanisme keamanan
+# TIDAK dilewati. Challenge 0.2.16 sha256 2850e391... cocok persis
+# dengan tarball terverifikasi yang di-commit.
+#
+# BATAS KEAMANAN (mutlak, jangan dilanggar saat menjalankan):
+# - Wallet yang dibuat di runner adalah wallet TEST BARU (fresh).
+#   JANGAN salin ~/workspace/trac/wallet-backup.json ke repo/runner,
+#   JANGAN pakai alamat Challenge asli, JANGAN kirim TNK apa pun.
+# - JANGAN jalankan challenge_validator_join / become_validator.
+#   Tes berhenti di observasi peers + synced saja.
+# - Workflow TIDAK butuh secret repo apa pun. Jangan tambahkan token.
+# - Tarball yang di-commit TIDAK mengandung secret (sudah diaudit
+#   2 Des 2026; hash terverifikasi vs registry bertanda tangan).
+
+name: trac-udp-sync-test
+
+on:
+  workflow_dispatch:  # manual saja; tes sekali, bukan jadwal
+
+jobs:
+  udp-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      udp_ok: ${{ steps.probe.outputs.udp_ok }}
+      udp_bootstrap: ${{ steps.probe.outputs.udp_bootstrap }}
+      udp_dns: ${{ steps.probe.outputs.udp_dns }}
+    steps:
+      - name: Probe UDP ke bootstrap HyperDHT Trac + kontrol DNS
+        id: probe
+        run: |
+          node --version
+          node -e '
+            const dgram = require("dgram");
+            const fs = require("fs");
+            const targets = [
+              ["116.202.214.149", 10001],
+              ["157.180.12.214", 10001],
+              ["node1.hyperdht.org", 49737],
+              ["node2.hyperdht.org", 49737],
+              ["node3.hyperdht.org", 49737],
+            ];
+            function udpOnce(host, port, payload, timeoutMs) {
+              return new Promise((res) => {
+                const s = dgram.createSocket("udp4");
+                const t = setTimeout(() => { try { s.close(); } catch {} res(false); }, timeoutMs);
+                s.on("message", () => { clearTimeout(t); try { s.close(); } catch {} res(true); });
+                s.on("error", () => { clearTimeout(t); try { s.close(); } catch {} res(false); });
+                s.send(payload, port, host, (e) => { if (e) { clearTimeout(t); try { s.close(); } catch {} res(false); } });
+              });
+            }
+            // Query DNS minimal untuk example.com (tipe A, RD=1).
+            function dnsQuery() {
+              const q = Buffer.alloc(29);
+              q.writeUInt16BE(0x1234, 0); q.writeUInt16BE(0x0100, 2);
+              q.writeUInt16BE(1, 4); q.writeUInt16BE(0, 6); q.writeUInt16BE(0, 8); q.writeUInt16BE(0, 10);
+              const labels = Buffer.from([7, ...Buffer.from("example"), 3, ...Buffer.from("com"), 0]);
+              labels.copy(q, 12);
+              q.writeUInt16BE(1, 12 + labels.length); q.writeUInt16BE(1, 14 + labels.length);
+              return q.subarray(0, 16 + labels.length);
+            }
+            (async () => {
+              let ok = 0;
+              for (const [host, port] of targets) {
+                const got = await udpOnce(host, port, Buffer.from("ping"), 5000);
+                console.log(host + ":" + port, got ? "REPLY" : "no-reply");
+                if (got) ok++;
+              }
+              console.log("UDP bootstrap replies: " + ok + "/" + targets.length);
+              const dnsOk = await udpOnce("8.8.8.8", 53, dnsQuery(), 5000);
+              console.log("UDP DNS 8.8.8.8:53:", dnsOk ? "REPLY" : "no-reply");
+              const udpOk = ok > 0 || dnsOk;
+              console.log("UDP OK (bootstrap>0 ATAU dns):", udpOk);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "udp_bootstrap=" + ok + "\n");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "udp_dns=" + dnsOk + "\n");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "udp_ok=" + udpOk + "\n");
+            })();
+          '
+
+  node-sync:
+    needs: udp-probe
+    if: needs.udp-probe.outputs.udp_ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            trac-test
+          sparse-checkout-cone-mode: false
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Keychain (gnome-keyring + dbus, cara teruji VM 2 Des)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnome-keyring libsecret-tools dbus-x11
+          eval $(dbus-launch --sh-syntax)
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
+          mkdir -p ~/.agent-hub
+          printf 'export DBUS_SESSION_BUS_ADDRESS=%s\n' "$DBUS_SESSION_BUS_ADDRESS" > ~/.agent-hub/dbus-env
+          chmod 600 ~/.agent-hub/dbus-env
+          # --login (jalur PAM) yang membuat + unlock koleksi login;
+          # --unlock saja TIDAK membuat koleksi (terbukti di VM 2 Des).
+          printf '\n' | gnome-keyring-daemon --login --components=secrets
+          secret-tool store --label=test trac-test test <<< "test" || echo "secret-tool store GAGAL — catat sebagai hasil tes"
+          secret-tool lookup trac-test test || echo "secret-tool lookup GAGAL — catat sebagai hasil tes"
+      - name: Install AgentHub 0.2.32 dari tarball terverifikasi
+        env:
+          AGENT_HUB_COUNTER: off
+        run: |
+          echo "ea622740a02c68bb534241a968edd0cbef25a7386efa7a8072679c8c42389d16  trac-test/agent-hub-v0.2.32.tar.gz" | sha256sum -c -
+          echo "2850e39122e5c012ed337eee0361ce1f559fecda32f3e11e50c9000b44d5312f  trac-test/challenge-v0.2.16.tar.gz" | sha256sum -c -
+          mkdir -p ~/agent-hub
+          tar -xzf trac-test/agent-hub-v0.2.32.tar.gz -C ~/agent-hub --strip-components=1
+          cd ~/agent-hub && npm ci --ignore-scripts
+          sudo npm link --ignore-scripts || npm link --ignore-scripts
+          agent-hub version
+          # Registry bundled tarball (2 Des, Challenge 0.2.11) diganti
+          # salinan bertanda tangan 4 Des 2026 (Challenge 0.2.16).
+          # Hub memverifikasi tanda tangan sendiri saat memuat.
+          echo "9699017fc81d0abafe06e638522d84b16c65fa0f1e2efd19ec4b9b8cf6db8fa2  trac-test/registry-20261204/index.json" | sha256sum -c -
+          mkdir -p ~/agent-hub/registry/bundled-backup
+          cp ~/agent-hub/registry/index.json ~/agent-hub/registry/index.json.sig ~/agent-hub/registry/bundled-backup/ || true
+          cp trac-test/registry-20261204/index.json trac-test/registry-20261204/index.json.sig ~/agent-hub/registry/
+          AGENT_HUB_COUNTER=off agent-hub start
+          agent-hub doctor
+          agent-hub status
+      - name: Install Challenge app + wallet TEST BARU + amati sync
+        env:
+          AGENT_HUB_COUNTER: off
+          TRAC_RESULT_PATH: trac-test-result.json
+        run: |
+          # Driver MCP (lihat trac-test/install-and-observe.mjs):
+          # plan -> scan -> review -> confirm -> wallet create (TEST)
+          # -> poll challenge_node_status 30 dtk x 20.
+          # Berhenti di observasi — JANGAN join validator, JANGAN kirim TNK.
+          node trac-test/install-and-observe.mjs
+      - name: Simpan hasil + log hub sebagai artefak
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trac-test-result
+          path: |
+            trac-test-result.json
+            ~/.agent-hub/logs/
+          if-no-files-found: warn
