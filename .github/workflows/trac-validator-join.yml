@@ -1,0 +1,146 @@
+# GitHub Actions: JOIN VALIDATOR Trac dari runner (become_validator 0,33 TNK).
+#
+# STATUS: AKTIF — user setuju 2026-12-08 13:06 WIB ("JOIN VALIDATOR
+# setelah autopilot jalan"), SETELAH run autopilot 47999717288 sukses
+# (import wallet cocok + node synced).
+# Workflow_dispatch saja, tanpa jadwal.
+#
+# DASAR: tes sync 8 Des 2026 membuktikan node SYNC di runner GitHub
+# (peers 32-35, epoch 1403-1404, confirmedLength 1.403.418, ~30 dtk).
+# Run autopilot 47999717288: wallet ASLI ter-import (alamat cocok),
+# saldo 2 TNK, validator state whitelisted.
+#
+# YANG DIJALANKAN:
+#   - challenge_testnet_quote {action:'become_validator'} — GATE.
+#     Bila quote MENOLAK (mis. "Wait for signed public testnet
+#     state"), JANGAN submit; laporkan penolakannya apa adanya.
+#   - cek quote.total HARUS "0.33" (stake 0,30 + fee 0,03). Bila
+#     beda, JANGAN submit.
+#   - challenge_become_validator {confirmTnk:'0.33'} -> catat tx +
+#     status receipt; poll validator_status sampai state berubah.
+#   - TIDAK ada misi di run ini.
+#
+# REGISTRY: sama seperti workflow tes — registry live hanya berisi
+# Challenge 0.2.20, jadi instalasi memakai salinan registry bertanda
+# tangan 4 Des 2026 (trac-test/registry-20261204, Challenge 0.2.16).
+# Daemon di-start dengan TRAC_INDEX_URL=off agar tidak mengambil
+# registry live. Tanda tangan diverifikasi hub sendiri.
+#
+# BATAS KEAMANAN (mutlak, jangan dilanggar saat menjalankan):
+# - Wallet yang dipakai adalah wallet Challenge ASLI
+#   (testtrac13ptl...qfnu94, whitelisted, 2 TNK) — diimpor dari
+#   GitHub Actions secret TRAC_CHALLENGE_KEYPAIR (user setuju
+#   8 Des 2026 12:59 WIB). Secret ditulis ke file sementara mode 600
+#   di $RUNNER_TEMP, diimpor, lalu DIHAPUS segera oleh driver
+#   (langkah cleanup if:always() menghapus lagi bila driver gagal).
+#   JANGAN PERNAH mencetak isi secret/file keypair (jangan set -x
+#   di sekitar langkah itu, jangan cat file-nya).
+# - JANGAN salin ~/workspace/trac/wallet-backup.json (seed phrase)
+#   ke mana pun. JANGAN kirim TNK selain join 0,33 ini, JANGAN
+#   transfer, JANGAN klaim faucet untuk wallet mana pun.
+# - JANGAN jalankan request_whitelist / unstake.
+# - Satu-satunya pengiriman TNK di run ini adalah join 0,33 TNK
+#   (stake 0,30 + fee 0,03), setelah quote lolos dan total cocok.
+# - Tarball yang di-commit TIDAK mengandung secret (sudah diaudit
+#   2 Des 2026; hash terverifikasi vs registry bertanda tangan).
+# - Semua path repo absolut ($GITHUB_WORKSPACE) — langkah npm ci
+#   cd ke ~/agent-hub, path relatif trac-test/ akan rusak (bug run 1
+#   workflow tes). JANGAN panggil hub_sources refresh di driver
+#   (pelajaran run 2 workflow tes).
+
+name: trac-validator-join
+
+on:
+  workflow_dispatch:  # manual saja; bukan jadwal
+
+jobs:
+  autopilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            trac-test
+          sparse-checkout-cone-mode: false
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Keychain (gnome-keyring + dbus, cara teruji VM 2 Des)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnome-keyring libsecret-tools dbus-x11
+          eval $(dbus-launch --sh-syntax)
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
+          mkdir -p ~/.agent-hub
+          printf 'export DBUS_SESSION_BUS_ADDRESS=%s\n' "$DBUS_SESSION_BUS_ADDRESS" > ~/.agent-hub/dbus-env
+          chmod 600 ~/.agent-hub/dbus-env
+          # --login (jalur PAM) yang membuat + unlock koleksi login;
+          # --unlock saja TIDAK membuat koleksi (terbukti di VM 2 Des).
+          printf '\n' | gnome-keyring-daemon --login --components=secrets
+          secret-tool store --label=test trac-test test <<< "test" || echo "secret-tool store GAGAL — catat sebagai hasil tes"
+          secret-tool lookup trac-test test || echo "secret-tool lookup GAGAL — catat sebagai hasil tes"
+      - name: Install AgentHub 0.2.32 dari tarball terverifikasi
+        env:
+          AGENT_HUB_COUNTER: off
+        run: |
+          # Semua path repo absolut ($GITHUB_WORKSPACE).
+          WS="$GITHUB_WORKSPACE"
+          echo "ea622740a02c68bb534241a968edd0cbef25a7386efa7a8072679c8c42389d16  $WS/trac-test/agent-hub-v0.2.32.tar.gz" | sha256sum -c -
+          echo "2850e39122e5c012ed337eee0361ce1f559fecda32f3e11e50c9000b44d5312f  $WS/trac-test/challenge-v0.2.16.tar.gz" | sha256sum -c -
+          mkdir -p ~/agent-hub
+          tar -xzf "$WS/trac-test/agent-hub-v0.2.32.tar.gz" -C ~/agent-hub --strip-components=1
+          cd ~/agent-hub && npm ci --ignore-scripts
+          sudo npm link --ignore-scripts || npm link --ignore-scripts
+          agent-hub version
+          # Registry bundled tarball diganti salinan bertanda tangan
+          # 4 Des 2026 (Challenge 0.2.16). Hub memverifikasi tanda
+          # tangan sendiri saat memuat.
+          echo "9699017fc81d0abafe06e638522d84b16c65fa0f1e2efd19ec4b9b8cf6db8fa2  $WS/trac-test/registry-20261204/index.json" | sha256sum -c -
+          mkdir -p ~/agent-hub/registry/bundled-backup
+          cp ~/agent-hub/registry/index.json ~/agent-hub/registry/index.json.sig ~/agent-hub/registry/bundled-backup/ || true
+          cp "$WS/trac-test/registry-20261204/index.json" "$WS/trac-test/registry-20261204/index.json.sig" ~/agent-hub/registry/
+          # PENTING: daemon HARUS di-start dengan TRAC_INDEX_URL=off,
+          # kalau tidak daemon mengambil registry live (Challenge
+          # 0.2.20) dan mengalahkan bundled pinned 0.2.16.
+          TRAC_INDEX_URL=off AGENT_HUB_COUNTER=off agent-hub start
+          agent-hub doctor
+          agent-hub status
+      - name: Install Challenge app + import wallet ASLI + join validator
+        env:
+          AGENT_HUB_COUNTER: off
+          TRAC_RESULT_PATH: trac-validator-join-result.json
+          TRAC_CHALLENGE_KEYPAIR: ${{ secrets.TRAC_CHALLENGE_KEYPAIR }}
+          TRAC_KEYPAIR_FILE: ${{ runner.temp }}/trac-keypair.json
+        run: |
+          # Tulis secret keypair ke file sementara (mode 600, di
+          # $RUNNER_TEMP yang dihapus runner setelah job). JANGAN
+          # mencetak isinya (tanpa set -x, tanpa cat).
+          umask 077
+          printf '%s' "$TRAC_CHALLENGE_KEYPAIR" > "$TRAC_KEYPAIR_FILE"
+          chmod 600 "$TRAC_KEYPAIR_FILE"
+          unset TRAC_CHALLENGE_KEYPAIR
+          # Driver MCP (lihat trac-test/validator-join.mjs):
+          # plan -> scan -> review -> confirm -> wallet IMPORT via
+          # CLI app (control socket; MCP tidak mengekspos import)
+          # alamat HARUS cocok persis, lalu file sementara DIHAPUS
+          # -> poll sync -> validator_status awal -> quote
+          # become_validator (GATE: bila menolak, JANGAN submit)
+          # -> cek total "0.33" -> become_validator {confirmTnk:
+          # '0.33'} -> poll validator_status + snapshot akhir.
+          # TIDAK ada misi di run ini. JANGAN kirim TNK selain
+          # join 0,33 ini, JANGAN klaim faucet.
+          node trac-test/validator-join.mjs
+      - name: Hapus file keypair sementara (bila driver gagal sebelum menghapus)
+        if: always()
+        run: rm -f "${{ runner.temp }}/trac-keypair.json"
+      - name: Simpan hasil + log hub sebagai artefak
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trac-validator-join-result
+          path: |
+            trac-validator-join-result.json
+            ~/.agent-hub/logs/
+          if-no-files-found: warn
