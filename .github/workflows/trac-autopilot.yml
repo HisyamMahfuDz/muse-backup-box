@@ -17,11 +17,18 @@
 #     validator 0,33) DAN saldo tidak boleh turun di bawah 0,03 TNK.
 #     Misi yang quote-nya melebihi sisa -> dilewati + dicatat.
 #   - challenge_autopilot lalu observasi status 10 menit.
+#     confirmTnk autopilot = TOTAL QUOTE semua misi dari quote run
+#     itu (perbaikan run 48003798621 — BUKAN sisa budget).
 #   SEQUENCING (perbaikan run 47999717288): sesudah tiap misi, poll
 #   mission_list sampai tidak ada misi 'running' (mission_stop bila
 #   macet) SEBELUM misi berikut — mission_run kembali setelah
 #   waitSeconds sementara job-nya masih jalan, dan misi yang masih
 #   jalan memblokir semua misi + autopilot berikut.
+# BLOCKED + GATE (perbaikan run 48003798621): respons mission_run
+#   { blocked: true } dicatat BLOCKED (bukan OK) dan run misi
+#   dihentikan; bila challenge_status.spending.mission
+#   .cleanupPending true, run berhenti lebih awal tanpa TNK
+#   terpakai ("cleanup pending — tunda run").
 # Misi private-network-only TIDAK dijalankan.
 # Wallet SUDAH validator (join 0,33 TNK selesai 13:31 WIB) —
 # JANGAN join validator lagi di workflow ini.
@@ -139,7 +146,9 @@ jobs:
           # dengan waitForIdle + mission_stop bila macet, dalam
           # budget 1,59 TNK dan floor saldo 0,03 TNK (shortfall
           # dicatat, bukan gagal diam-diam) -> autopilot confirmTnk
-          # sisa budget (15 mnt) + observasi.
+          # = total quote (15 mnt) + observasi. Bila run misi
+          # dihentikan blocked atau total quote tidak tersedia,
+          # autopilot dilewati (bukan ditebak).
           # Berhenti di observasi — JANGAN join validator lagi
           # (sudah validator), JANGAN kirim TNK di luar biaya misi,
           # JANGAN klaim faucet.
