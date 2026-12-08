@@ -1,21 +1,30 @@
-# GitHub Actions: jalankan autopilot + misi GRATIS Trac dari runner.
+# GitHub Actions: jalankan autopilot + SEMUA misi live Trac dari runner.
 #
 # STATUS: AKTIF — user menjawab YA 2026-12-08 12:52 WIB
-# ("Lanjut autopilot/misi dari runner").
+# ("Lanjut autopilot/misi dari runner") dan YA 13:34 WIB
+# ("perbaiki & lanjutkan misi" — perbaikan sequencing).
 # Workflow_dispatch saja, tanpa jadwal.
 #
 # DASAR: tes sync 8 Des 2026 membuktikan node SYNC di runner GitHub
 # (peers 32, epoch 1403, confirmedLength 1.403.418, ~30 dtk).
 # Lihat trac-test-result.json run 47994171034.
 #
-# YANG DIJALANKAN (hanya yang gratis, confirmTnk "0"):
-#   - challenge_mission_run per misi: v1-result-codes, epochs, endpoints
-#     (quote preflight challenge_testnet_quote HARUS total "0", kalau
-#     tidak misi itu dilewati — driver memeriksa ini).
-#   - challenge_autopilot {network:"testnet", confirmTnk:"0",
-#     minutes:15, waitSeconds:300} lalu observasi status 10 menit.
-# Misi berbayar (transfers 0,19; HTLC 0,13-0,39; validator-publication
-# 0,42 TNK) TIDAK dijalankan. Misi private-network-only TIDAK dijalankan.
+# YANG DIJALANKAN (semua misi live-testnet, SATU PER SATU):
+#   - v1-result-codes, epochs, endpoints (gratis) lalu berbayar
+#     menaik (transfer-insufficient 0,13 ... validator-publication
+#     0,42). SEBELUM tiap misi: quote dulu; total fee misi run ini
+#     dibatasi 1,59 TNK (sisa budget autopilot 1,92 dikurangi join
+#     validator 0,33) DAN saldo tidak boleh turun di bawah 0,03 TNK.
+#     Misi yang quote-nya melebihi sisa -> dilewati + dicatat.
+#   - challenge_autopilot lalu observasi status 10 menit.
+#   SEQUENCING (perbaikan run 47999717288): sesudah tiap misi, poll
+#   mission_list sampai tidak ada misi 'running' (mission_stop bila
+#   macet) SEBELUM misi berikut — mission_run kembali setelah
+#   waitSeconds sementara job-nya masih jalan, dan misi yang masih
+#   jalan memblokir semua misi + autopilot berikut.
+# Misi private-network-only TIDAK dijalankan.
+# Wallet SUDAH validator (join 0,33 TNK selesai 13:31 WIB) —
+# JANGAN join validator lagi di workflow ini.
 #
 # REGISTRY: sama seperti workflow tes — registry live hanya berisi
 # Challenge 0.2.20, jadi instalasi memakai salinan registry bertanda
@@ -25,20 +34,23 @@
 #
 # BATAS KEAMANAN (mutlak, jangan dilanggar saat menjalankan):
 # - Wallet yang dipakai adalah wallet Challenge ASLI
-#   (testtrac13ptl...qfnu94, whitelisted, 2 TNK) — diimpor dari
-#   GitHub Actions secret TRAC_CHALLENGE_KEYPAIR (user setuju
+#   (testtrac13ptl...qfnu94, VALIDATOR sejak 13:31 WIB, saldo 1,67
+#   TNK) — diimpor dari GitHub Actions secret TRAC_CHALLENGE_KEYPAIR (user setuju
 #   8 Des 2026 12:59 WIB). Secret ditulis ke file sementara mode 600
 #   di $RUNNER_TEMP, diimpor, lalu DIHAPUS segera oleh driver
 #   (langkah cleanup if:always() menghapus lagi bila driver gagal).
 #   JANGAN PERNAH mencetak isi secret/file keypair (jangan set -x
 #   di sekitar langkah itu, jangan cat file-nya).
 # - JANGAN salin ~/workspace/trac/wallet-backup.json (seed phrase)
-#   ke mana pun. JANGAN kirim TNK, JANGAN transfer, JANGAN klaim
-#   faucet untuk wallet mana pun.
+#   ke mana pun. JANGAN kirim TNK kecuali biaya misi yang sudah
+#   di-quote, JANGAN transfer, JANGAN klaim faucet untuk wallet
+#   mana pun.
 # - JANGAN jalankan challenge_validator_join / become_validator /
-#   request_whitelist / unstake. Join validator butuh konfirmasi
-#   terpisah dari user.
-# - Hanya misi dengan quote total 0. Misi berbayar TIDAK dijalankan.
+#   request_whitelist / unstake. Wallet SUDAH validator (join 0,33
+#   TNK selesai 13:31 WIB) — JANGAN join lagi.
+# - Misi hanya dalam budget 1,59 TNK (fee kumulatif) dan saldo tidak
+#   boleh turun di bawah 0,03 TNK. Misi yang quote-nya melebihi sisa
+#   -> dilewati + dicatat (top-up TAP dilakukan main agent dari VM).
 # - Tarball yang di-commit TIDAK mengandung secret (sudah diaudit
 #   2 Des 2026; hash terverifikasi vs registry bertanda tangan).
 # - Semua path repo absolut ($GITHUB_WORKSPACE) — langkah npm ci
@@ -54,7 +66,7 @@ on:
 jobs:
   autopilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +117,7 @@ jobs:
           TRAC_INDEX_URL=off AGENT_HUB_COUNTER=off agent-hub start
           agent-hub doctor
           agent-hub status
-      - name: Install Challenge app + import wallet ASLI + misi gratis + autopilot
+      - name: Install Challenge app + import wallet ASLI + semua misi live + autopilot
         env:
           AGENT_HUB_COUNTER: off
           TRAC_RESULT_PATH: trac-autopilot-result.json
@@ -123,11 +135,14 @@ jobs:
           # plan -> scan -> review -> confirm -> wallet IMPORT via
           # CLI app (control socket; MCP tidak mengekspos import)
           # alamat HARUS cocok persis, lalu file sementara DIHAPUS
-          # -> poll sync -> quote -> semua misi live dalam budget
-          # 1,92 TNK (shortfall dicatat, bukan gagal diam-diam)
-          # -> autopilot confirmTnk sisa budget (15 mnt) + observasi.
-          # Berhenti di observasi — JANGAN join validator, JANGAN
-          # kirim TNK, JANGAN klaim faucet.
+          # -> poll sync -> quote -> semua misi live SATU PER SATU
+          # dengan waitForIdle + mission_stop bila macet, dalam
+          # budget 1,59 TNK dan floor saldo 0,03 TNK (shortfall
+          # dicatat, bukan gagal diam-diam) -> autopilot confirmTnk
+          # sisa budget (15 mnt) + observasi.
+          # Berhenti di observasi — JANGAN join validator lagi
+          # (sudah validator), JANGAN kirim TNK di luar biaya misi,
+          # JANGAN klaim faucet.
           node trac-test/autopilot-and-missions.mjs
       - name: Hapus file keypair sementara (bila driver gagal sebelum menghapus)
         if: always()

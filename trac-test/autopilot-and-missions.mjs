@@ -18,16 +18,22 @@
 //   -> poll challenge_node_status sampai synced (30 dtk x 20)
 //   -> challenge_testnet_quote (best-effort, informatif)
 //   -> challenge_mission_run SEMUA misi live-testnet dalam budget
-//      autopilot 1,92 TNK: gratis dulu (v1-result-codes, epochs,
-//      endpoints), lalu berbayar menaik (transfer-insufficient 0,13;
-//      htlc-refund 0,13; htlc-claim 0,16; htlc-multisig 0,16;
-//      transfers 0,19; htlc-metadata 0,29; htlc-broadcast 0,29;
-//      htlc-app-fees 0,39; validator-publication 0,42).
-//      SEBELUM tiap misi: cek saldo wallet >= confirmTnk DAN sisa
-//      budget fee cukup. Bila KURANG -> catat shortfall persis
-//      (misi, butuh berapa TNK, saldo saat itu) + skip misi itu;
-//      JANGAN gagalkan diam-diam, JANGAN ubah misi berbayar jadi
-//      gratis. Top-up dari wallet TAP dilakukan main agent dari VM.
+//      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33):
+//      gratis dulu (v1-result-codes, epochs, endpoints), lalu
+//      berbayar menaik (transfer-insufficient 0,13; htlc-refund
+//      0,13; htlc-claim 0,16; htlc-multisig 0,16; transfers 0,19;
+//      htlc-metadata 0,29; htlc-broadcast 0,29; htlc-app-fees 0,39;
+//      validator-publication 0,42). SEQUENCING (perbaikan run
+//      47999717288): SATU PER SATU; sesudah tiap misi poll
+//      mission_list sampai tidak ada 'running' (mission_stop bila
+//      macet) SEBELUM misi berikut — kalau tidak, misi yang masih
+//      jalan memblokir semua misi + autopilot berikut.
+//      SEBELUM tiap misi: cek saldo - confirmTnk >= floor 0,03 TNK
+//      DAN sisa budget fee cukup. Bila KURANG -> catat shortfall
+//      persis (misi, butuh berapa TNK, saldo saat itu) + skip misi
+//      itu; JANGAN gagalkan diam-diam, JANGAN ubah misi berbayar
+//      jadi gratis. Top-up dari wallet TAP dilakukan main agent
+//      dari VM (bukan runner).
 //   -> challenge_autopilot {network:"testnet",
 //      confirmTnk: sisa budget (1,92 - fee terpakai), minutes:15,
 //      waitSeconds:300} lalu amati status berkala
@@ -41,14 +47,14 @@
 //   kalau tidak driver BERHENTI (exit 6) dan misi tidak jalan.
 //   File keypair sementara DIHAPUS segera setelah import.
 //   JANGAN PERNAH mencetak isi file keypair / secret ke log.
-// - TIDAK salin wallet-backup.json (seed phrase), TIDAK kirim TNK,
-//   TIDAK transfer, TIDAK klaim faucet untuk wallet mana pun.
-//   Satu-satunya pengiriman TNK yang diizinkan di run BERIKUTNYA
-//   (bukan run ini) adalah join validator 0,33 TNK — itu pun
-//   workflow terpisah dengan quote dulu.
+// - TIDAK salin wallet-backup.json (seed phrase), TIDAK kirim TNK
+//   kecuali biaya misi yang sudah di-quote, TIDAK transfer,
+//   TIDAK klaim faucet untuk wallet mana pun.
 // - TIDAK challenge_validator_join / become_validator /
-//   request_whitelist / unstake di run ini.
-// - Misi hanya dalam budget autopilot 1,92 TNK (fee kumulatif).
+//   request_whitelist / unstake di run ini — wallet SUDAH validator
+//   (join 0,33 TNK selesai 13:31 WIB, tx a6f0af33...83eef).
+// - Misi hanya dalam budget 1,59 TNK (fee kumulatif) dan saldo
+//   tidak boleh turun di bawah floor 0,03 TNK.
 //   Misi private-network-only TIDAK dijalankan.
 // - TIDAK ada secret repo lain yang dipakai.
 //
@@ -87,7 +93,8 @@ const LIVE_MISSIONS = [
   { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
 ];
-const AUTOPILOT_BUDGET_TNK = 1.92; // budget autopilot user (2 Des 2026)
+const MISSION_BUDGET_TNK = 1.59; // sisa budget autopilot 1,92 TNK dikurangi join validator 0,33 TNK (13:31 WIB). Total fee misi run ini tidak boleh melebihi ini.
+const BALANCE_FLOOR_TNK = 0.03; // saldo wallet tidak boleh turun di bawah ini (reserve unstake)
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
 const AUTOPILOT_MINUTES = 15;
 const AUTOPILOT_OBSERVE_POLLS = 10; // x 60 dtk = 10 mnt observasi
@@ -110,6 +117,8 @@ const result = {
   shortfalls: [], // misi yang butuh TNK melebihi saldo/budget saat itu
   startBalance: null,
   feesSpent: null,
+  missionBudgetTnk: MISSION_BUDGET_TNK,
+  balanceFloorTnk: BALANCE_FLOOR_TNK,
   missionListBefore: null,
   missionListAfterMissions: null,
   autopilot: {},
@@ -208,6 +217,57 @@ async function call(name, args = {}, timeoutMs = 300_000) {
   let parsed = r.structuredContent ?? null;
   if (!parsed) { try { parsed = JSON.parse(text); } catch { parsed = { text }; } }
   return { raw: r, parsed, text };
+}
+
+// ---- Sequencing (perbaikan run 47999717288) ----
+// challenge_mission_run hanya menunggu waitSeconds lalu kembali,
+// sementara job misi bisa MASIH JALAN di background (this.active
+// tetap terisi). Misi yang masih jalan memblokir semua
+// mission_run/autopilot berikut ("Wait for the running mission to
+// finish"). Karena itu, sesudah SETIAP misi (dan sebelum misi
+// berikut/autopilot), poll challenge_mission_list sampai tidak ada
+// misi berstatus 'running'. Bila melewati batas tunggu, panggil
+// challenge_mission_stop (abort + tunggu job.done) lalu poll lagi.
+function activeMissionIds(ml) {
+  return (ml?.missions ?? []).filter(m => m.state === 'running').map(m => m.id);
+}
+function terminalResultFor(ml, id) {
+  return (ml?.results ?? []).find(r => r.mission === id) ?? null;
+}
+async function fetchMissionList() {
+  try {
+    const r = await call('challenge_mission_list', {}, 120_000);
+    return r.parsed ?? null;
+  } catch (e) {
+    log('mission_list poll error:', String(e.message).slice(0, 150));
+    return null;
+  }
+}
+async function waitForIdle({ timeoutMs, label }) {
+  const t0 = Date.now();
+  let stopped = false;
+  while (Date.now() - t0 < timeoutMs) {
+    const ml = await fetchMissionList();
+    const active = activeMissionIds(ml);
+    if (active.length === 0) return { idle: true, waitedMs: Date.now() - t0, stopped };
+    log(`waitForIdle[${label}]: masih jalan: ${active.join(', ')} (${Math.round((Date.now() - t0) / 1000)}s)`);
+    await sleep(20_000);
+  }
+  log(`waitForIdle[${label}]: batas ${Math.round(timeoutMs / 1000)}s lewat — panggil mission_stop`);
+  try {
+    const s = await call('challenge_mission_stop', {}, 180_000);
+    stopped = true;
+    log(`mission_stop[${label}]:`, JSON.stringify(s.parsed ?? s.text ?? '').slice(0, 200));
+  } catch (e) {
+    log(`mission_stop[${label}] error:`, String(e.message).slice(0, 200));
+  }
+  const t1 = Date.now();
+  while (Date.now() - t1 < 120_000) {
+    const ml = await fetchMissionList();
+    if (activeMissionIds(ml).length === 0) return { idle: true, waitedMs: Date.now() - t0, stopped };
+    await sleep(20_000);
+  }
+  return { idle: false, waitedMs: Date.now() - t0, stopped };
 }
 
 await client.connect(transport);
@@ -407,23 +467,55 @@ result.startBalance = await readBalance();
 log('saldo awal Challenge:', result.startBalance);
 let feesSpent = 0;
 
-// 12. Jalankan SEMUA misi live-testnet dalam budget (gratis dulu,
-//     lalu berbayar menaik). Sebelum tiap misi: cek saldo >=
-//     confirmTnk DAN sisa budget fee cukup; bila kurang -> catat
-//     shortfall + skip (JANGAN gagal diam-diam).
+// 12. Jalankan SEMUA misi live-testnet dalam budget sisa 1,59 TNK
+//     (gratis dulu, lalu berbayar menaik), SATU PER SATU dengan
+//     sequencing ketat (pelajaran run 47999717288): sesudah tiap
+//     mission_run, poll mission_list sampai TIDAK ADA misi berstatus
+//     'running' SEBELUM misi berikut dimulai — mission_run hanya
+//     menunggu waitSeconds lalu kembali sementara job-nya masih jalan
+//     di background, dan misi yang masih jalan memblokir semua
+//     mission_run/autopilot berikut ("Wait for the running mission
+//     to finish"). Bila misi macet melewati batas tunggu idle,
+//     panggil challenge_mission_stop lalu lanjut ke misi berikut.
+//     Sebelum tiap misi: cek saldo - confirmTnk >= floor 0,03 TNK
+//     DAN fee kumulatif + maxFee <= 1,59 TNK; bila kurang -> catat
+//     shortfall + skip (JANGAN gagal diam-diam). Misi yang sudah
+//     'pass' di mission_list dilewati (tidak diulang).
+const passedBefore = new Set(
+  ((result.missionListBefore?.results ?? []).filter(r => r.state === 'pass').map(r => r.mission))
+);
 for (const m of LIVE_MISSIONS) {
   const need = toNum(m.confirmTnk);
   const maxFee = toNum(m.maxFee);
+  const entry = { id: m.id, confirmTnk: m.confirmTnk, maxFee: m.maxFee, balanceBefore: null, budgetLeft: null, durationMs: null, ok: null, skipped: false, result: null, error: null, terminalState: null, terminalResult: null, idleWait: null };
+  // Lewati misi yang sudah pass (hasil run sebelumnya / list awal).
+  if (passedBefore.has(m.id)) {
+    entry.skipped = true;
+    entry.reason = 'sudah pass di mission_list awal — tidak diulang';
+    log(`mission ${m.id}: SKIP sudah pass`);
+    result.missions.push(entry);
+    continue;
+  }
+  // Safety net: pastikan tidak ada misi yang masih jalan sebelum mulai.
+  const pre = await waitForIdle({ timeoutMs: 120_000, label: `pre-${m.id}` });
+  if (!pre.idle) {
+    entry.skipped = true;
+    entry.reason = `misi lain masih jalan setelah tunggu+stop (${pre.waitedMs}ms) — diblokir, tidak dicoba`;
+    log(`mission ${m.id}: SKIP diblokir — ${entry.reason}`);
+    result.missions.push(entry);
+    continue;
+  }
   const bal = await readBalance();
   const spent = (result.startBalance !== null && bal !== null) ? Math.max(0, result.startBalance - bal) : feesSpent;
   feesSpent = spent;
-  const budgetLeft = AUTOPILOT_BUDGET_TNK - spent;
-  const entry = { id: m.id, confirmTnk: m.confirmTnk, maxFee: m.maxFee, balanceBefore: bal, budgetLeft: +budgetLeft.toFixed(4), durationMs: null, ok: null, skipped: false, result: null, error: null };
-  if (bal === null || bal < need || budgetLeft < maxFee) {
+  const budgetLeft = MISSION_BUDGET_TNK - spent;
+  entry.balanceBefore = bal;
+  entry.budgetLeft = +budgetLeft.toFixed(4);
+  if (bal === null || bal - need < BALANCE_FLOOR_TNK || budgetLeft < maxFee) {
     const reason = bal === null
       ? 'saldo tidak terbaca'
-      : bal < need
-        ? `saldo ${bal} TNK < confirmTnk ${m.confirmTnk} TNK`
+      : bal - need < BALANCE_FLOOR_TNK
+        ? `saldo ${bal} TNK - confirmTnk ${m.confirmTnk} TNK < floor ${BALANCE_FLOOR_TNK} TNK`
         : `sisa budget fee ${budgetLeft.toFixed(4)} TNK < max fee ${m.maxFee} TNK`;
     entry.skipped = true;
     entry.reason = reason;
@@ -436,9 +528,8 @@ for (const m of LIVE_MISSIONS) {
   try {
     const r = await call('challenge_mission_run', { id: m.id, network: 'testnet', confirmTnk: m.confirmTnk, waitSeconds: 300 }, 900_000);
     entry.durationMs = Date.now() - t0;
-    entry.ok = true;
     entry.result = r.parsed ?? { text: r.text };
-    log(`mission ${m.id}: OK ${entry.durationMs}ms`, JSON.stringify(entry.result).slice(0, 600));
+    log(`mission ${m.id}: call kembali ${entry.durationMs}ms`, JSON.stringify(entry.result).slice(0, 400));
   } catch (e) {
     entry.durationMs = Date.now() - t0;
     const msg = String(e.message ?? e);
@@ -447,11 +538,42 @@ for (const m of LIVE_MISSIONS) {
       entry.reason = `tool menolak (dana): ${msg.slice(0, 200)}`;
       result.shortfalls.push({ mission: m.id, neededTnk: m.confirmTnk, maxFee: m.maxFee, balance: bal, budgetLeft: +budgetLeft.toFixed(4), reason: entry.reason });
       log(`mission ${m.id}: SKIP shortfall (tool) — ${msg.slice(0, 200)}`);
-    } else {
-      entry.ok = false;
-      entry.error = msg.slice(0, 500);
-      log(`mission ${m.id}: TOOL ERROR ${entry.durationMs}ms:`, entry.error);
+      result.missions.push(entry);
+      continue;
     }
+    entry.error = msg.slice(0, 500);
+    log(`mission ${m.id}: TOOL ERROR ${entry.durationMs}ms:`, entry.error);
+    // Tetap tunggu idle di bawah — misi bisa saja masih jalan.
+  }
+  // TUNGGU IDLE: mission_run kembali setelah waitSeconds sementara
+  // job-nya bisa masih jalan; misi berikut tidak boleh dimulai
+  // sebelum mission_list menunjukkan tidak ada 'running'.
+  const post = await waitForIdle({ timeoutMs: 12 * 60_000, label: m.id });
+  entry.idleWait = post;
+  let mlAfter = null;
+  try { mlAfter = (await call('challenge_mission_list', {}, 120_000)).parsed; } catch (e) { log(`mission_list sesudah ${m.id} error:`, e.message.slice(0, 150)); }
+  const term = mlAfter ? terminalResultFor(mlAfter, m.id) : null;
+  const listState = (mlAfter?.missions ?? []).find(x => x.id === m.id)?.state ?? null;
+  entry.terminalState = term?.state ?? listState;
+  entry.terminalResult = term ? { state: term.state, cost: term.cost ?? null, message: term.message ?? null, at: term.at ?? null } : null;
+  if (!post.idle) {
+    entry.stuckAfterStop = true;
+    entry.ok = false;
+    entry.error = (entry.error ? entry.error + ' | ' : '') + `misi masih running setelah tunggu ${post.waitedMs}ms + mission_stop`;
+    log(`mission ${m.id}: MASIH RUNNING setelah stop — dicatat gagal-macet, lanjut misi berikut`);
+  } else if (entry.terminalState === 'pass') {
+    entry.ok = true;
+    log(`mission ${m.id}: PASS (terminal)`, JSON.stringify(entry.terminalResult).slice(0, 300));
+  } else if (entry.terminalState === 'fail') {
+    entry.ok = false;
+    entry.error = ((entry.error ? entry.error + ' | ' : '') + `terminal fail: ${entry.terminalResult?.message ?? ''}`).slice(0, 500);
+    log(`mission ${m.id}: FAIL (terminal)`, JSON.stringify(entry.terminalResult).slice(0, 300));
+  } else if (entry.error) {
+    entry.ok = false;
+  } else {
+    // Call kembali tanpa error dan tidak ada hasil terminal (mis.
+    // misi selesai tanpa mencatat result) — anggap ok dari call.
+    entry.ok = true;
   }
   const balAfter = await readBalance();
   entry.balanceAfter = balAfter;
@@ -474,9 +596,12 @@ try {
 //     terpakai, dibatasi saldo saat itu; budget 15 menit, tunggu
 //     maks 300 dtk).
 {
+  // Safety net sequencing: pastikan tidak ada misi yang masih jalan.
+  const preAp = await waitForIdle({ timeoutMs: 120_000, label: 'pre-autopilot' });
+  if (!preAp.idle) log('PERINGATAN: misi masih jalan sebelum autopilot — call autopilot kemungkinan ditolak, dicatat apa adanya.');
   const balAp = await readBalance();
-  const budgetLeftAp = Math.max(0, AUTOPILOT_BUDGET_TNK - feesSpent);
-  const apConfirm = String(Math.max(0, Math.floor(Math.min(budgetLeftAp, balAp ?? 0) * 100) / 100));
+  const budgetLeftAp = Math.max(0, MISSION_BUDGET_TNK - feesSpent);
+  const apConfirm = String(Math.max(0, Math.floor(Math.min(budgetLeftAp, (balAp ?? 0) - BALANCE_FLOOR_TNK) * 100) / 100));
   log(`autopilot confirmTnk: ${apConfirm} (sisa budget ${budgetLeftAp.toFixed(4)}, saldo ${balAp})`);
   const t0 = Date.now();
   const ap = { args: { network: 'testnet', confirmTnk: apConfirm, minutes: AUTOPILOT_MINUTES, waitSeconds: 300 }, durationMs: null, ok: null, result: null, error: null, observePolls: [] };
@@ -525,8 +650,8 @@ try {
   result.autopilot = ap;
 }
 
-// 15. Snapshot akhir + cek saldo wallet (harus tetap 2 TNK; misi
-//     gratis confirmTnk 0 tidak boleh mengurangi saldo).
+// 15. Snapshot akhir + cek saldo wallet (saldo awal 1,67 TNK
+//     dikurangi fee misi; tidak boleh di bawah floor 0,03 TNK).
 try {
   const fin = await call('challenge_status', {}, 60_000);
   result.finalStatus = trimStatus(fin.parsed);
@@ -566,7 +691,8 @@ const passed = result.missions.filter(m => m.ok === true).length;
 const failed = result.missions.filter(m => m.ok === false).length;
 const skipped = result.missions.filter(m => m.skipped).length;
 result.finishedAt = new Date().toISOString();
-result.conclusion = `Autopilot run selesai. Sync YA (peers max ${result.peersMax}). Wallet ASLI ${result.wallet.address} saldo awal ${result.startBalance} TNK, fee terpakai ${result.feesSpent} TNK. Misi live: ${passed} OK / ${failed} tool-error / ${skipped} skip-shortfall dari ${LIVE_MISSIONS.length}. Shortfalls: ${result.shortfalls.length} (${result.shortfalls.map(s => `${s.mission} butuh ${s.neededTnk} TNK, saldo ${s.balance}`).join('; ') || 'tidak ada'}). Autopilot call ok=${result.autopilot.ok} confirmTnk=${result.autopilot.args?.confirmTnk}, observasi ${result.autopilot.observePolls?.length ?? 0} poll. Wallet akhir: ${JSON.stringify(result.walletFinal ?? {})}.`;
+const stuck = result.missions.filter(m => m.stuckAfterStop).length;
+result.conclusion = `Autopilot run selesai (sequencing diperbaiki). Sync YA (peers max ${result.peersMax}). Wallet ASLI ${result.wallet.address} saldo awal ${result.startBalance} TNK, fee terpakai ${result.feesSpent} TNK dari budget misi ${MISSION_BUDGET_TNK} TNK (floor saldo ${BALANCE_FLOOR_TNK} TNK). Misi live: ${passed} OK / ${failed} tool-error / ${skipped} skip-shortfall / ${stuck} macet-setelah-stop dari ${LIVE_MISSIONS.length}. Shortfalls: ${result.shortfalls.length} (${result.shortfalls.map(s => `${s.mission} butuh ${s.neededTnk} TNK, saldo ${s.balance}`).join('; ') || 'tidak ada'}). Autopilot call ok=${result.autopilot.ok} confirmTnk=${result.autopilot.args?.confirmTnk}, observasi ${result.autopilot.observePolls?.length ?? 0} poll. Wallet akhir: ${JSON.stringify(result.walletFinal ?? {})}.`;
 fs.writeFileSync(RESULT_PATH, JSON.stringify(result, null, 2));
 console.log('RESULT:', JSON.stringify(result, null, 2));
 await client.close();
