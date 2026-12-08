@@ -24,16 +24,19 @@
 //      membelanjakan TNK apa pun.
 //   -> challenge_mission_run SEMUA misi live-testnet dalam budget
 //      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33).
-//      URUTAN (perbaikan 8 Des 2026, izin user 17:37 WIB — daftar
-//      persisnya LIVE_MISSIONS di mission-outcome.mjs):
-//      v1-result-codes, endpoints, transfer-insufficient, lalu 7
+//      URUTAN (perbaikan 8 Des 2026, izin user 17:37 WIB lalu
+//      21:08 WIB — daftar persisnya LIVE_MISSIONS di
+//      mission-outcome.mjs): v1-result-codes, endpoints, lalu 7
 //      misi yang selalu terblokir di run 2–4 (htlc-claim,
 //      htlc-multisig, transfers, htlc-metadata, htlc-broadcast,
-//      htlc-app-fees, validator-publication), dan epochs +
-//      htlc-refund PALING AKHIR — keduanya timeout menunggu signed
-//      refund epoch dan fail htlc-refund meninggalkan
-//      cleanupPending yang memblokir semua misi berikut, jadi
-//      tidak boleh jalan sebelum misi lain sempat dicoba.
+//      htlc-app-fees, validator-publication), lalu epochs +
+//      htlc-refund (keduanya timeout menunggu signed refund epoch
+//      dan fail htlc-refund meninggalkan cleanupPending yang
+//      memblokir semua misi berikut), dan transfer-insufficient
+//      PALING AKHIR — misi itu gagal 2 run berturut-turut (run 5
+//      & 6) karena lag sinkronisasi node publik dan memblokir 9
+//      misi lain, jadi misi lain dicoba dulu dan node punya waktu
+//      sync lebih lama.
 //      SEQUENCING (perbaikan run
 //      47999717288): SATU PER SATU; sesudah tiap misi poll
 //      mission_list sampai tidak ada 'running' (mission_stop bila

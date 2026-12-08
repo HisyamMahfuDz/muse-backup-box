@@ -145,20 +145,21 @@ test('summarizeMissions: hitungan jujur run 2 (3 pass / 2 fail / 7 blocked)', ()
   assert.deepEqual(summarizeMissions(missions), { pass: 3, fail: 2, blocked: 7, skipped: 0, unknown: 0 });
 });
 
-// Urutan misi (perbaikan 8 Des 2026, izin user 17:37 WIB): 7 misi
-// yang selalu BLOCKED di run 2–4 harus dicoba SEBELUM epochs dan
-// htlc-refund; epochs + htlc-refund paling akhir supaya timeout
-// refund epoch + cleanupPending tidak memblokir misi lain.
+// Urutan misi (perbaikan 8 Des 2026, izin user 17:37 WIB lalu
+// 21:08 WIB): 7 misi yang selalu BLOCKED di run 2–4 harus dicoba
+// SEBELUM epochs dan htlc-refund supaya timeout refund epoch +
+// cleanupPending tidak memblokir misi lain; transfer-insufficient
+// paling akhir karena gagal 2 run berturut-turut (run 5 & 6,
+// lag sinkronisasi node publik) dan memblokir 9 misi lain.
 const PREVIOUSLY_BLOCKED = [
   'htlc-claim', 'htlc-multisig', 'transfers', 'htlc-metadata',
   'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
 ];
 
-test('LIVE_MISSIONS: urutan persis — 7 misi terblokir sebelum epochs/htlc-refund', () => {
+test('LIVE_MISSIONS: urutan persis — 7 misi terblokir sebelum epochs/htlc-refund, transfer-insufficient terakhir', () => {
   assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
     'v1-result-codes',
     'endpoints',
-    'transfer-insufficient',
     'htlc-claim',
     'htlc-multisig',
     'transfers',
@@ -168,16 +169,19 @@ test('LIVE_MISSIONS: urutan persis — 7 misi terblokir sebelum epochs/htlc-refu
     'validator-publication',
     'epochs',
     'htlc-refund',
+    'transfer-insufficient',
   ]);
 });
 
-test('LIVE_MISSIONS: epochs + htlc-refund dua terakhir, htlc-refund terakhir persis', () => {
+test('LIVE_MISSIONS: tiga terakhir epochs, htlc-refund, transfer-insufficient (terakhir persis)', () => {
   const ids = LIVE_MISSIONS.map(m => m.id);
-  assert.equal(ids[ids.length - 2], 'epochs');
-  assert.equal(ids[ids.length - 1], 'htlc-refund');
+  assert.equal(ids[ids.length - 3], 'epochs');
+  assert.equal(ids[ids.length - 2], 'htlc-refund');
+  assert.equal(ids[ids.length - 1], 'transfer-insufficient');
   for (const id of PREVIOUSLY_BLOCKED) {
     assert.ok(ids.indexOf(id) < ids.indexOf('epochs'), `${id} harus sebelum epochs`);
     assert.ok(ids.indexOf(id) < ids.indexOf('htlc-refund'), `${id} harus sebelum htlc-refund`);
+    assert.ok(ids.indexOf(id) < ids.indexOf('transfer-insufficient'), `${id} harus sebelum transfer-insufficient`);
   }
 });
 
@@ -189,6 +193,7 @@ test('LIVE_MISSIONS: 12 misi unik, confirmTnk/maxFee tidak berubah dari urutan l
   assert.deepEqual(byId['epochs'], { id: 'epochs', confirmTnk: '0', maxFee: '0' });
   assert.deepEqual(byId['htlc-refund'], { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' });
   assert.deepEqual(byId['validator-publication'], { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' });
+  assert.deepEqual(byId['transfer-insufficient'], { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' });
   const totalMaxFee = LIVE_MISSIONS.reduce((s, m) => s + Number(m.maxFee), 0);
   assert.equal(fmtTnk(totalMaxFee), '0.78'); // = fees di quote run 2–4
 });

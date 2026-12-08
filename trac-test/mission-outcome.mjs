@@ -15,23 +15,30 @@
 
 // Semua misi live-testnet + confirmTnk + max fee, dari panel app
 // 0.2.16 (terverifikasi run 4). URUTAN (perbaikan 8 Des 2026,
-// izin user 17:37 WIB): misi yang tidak memblokir dulu
-// (v1-result-codes, endpoints, transfer-insufficient), lalu 7 misi
-// yang SELALU terblokir di run 2–4 (htlc-claim, htlc-multisig,
-// transfers, htlc-metadata, htlc-broadcast, htlc-app-fees,
-// validator-publication), dan epochs + htlc-refund PALING AKHIR.
-// Alasan: epochs dan htlc-refund timeout menunggu signed refund
-// epoch; fail htlc-refund meninggalkan cleanupPending yang
-// memblokir semua mission_run berikut — jadi keduanya tidak boleh
-// jalan sebelum misi lain sempat dicoba. htlc-refund terakhir
-// persis (fail-nya yang menciptakan cleanupPending; fail epochs
-// terbukti tidak memblokir misi berikut di run 2).
+// izin user 17:37 WIB, lalu 21:08 WIB): misi yang tidak memblokir
+// dulu (v1-result-codes, endpoints), lalu 7 misi yang SELALU
+// terblokir di run 2–4 (htlc-claim, htlc-multisig, transfers,
+// htlc-metadata, htlc-broadcast, htlc-app-fees,
+// validator-publication), lalu epochs + htlc-refund, dan
+// transfer-insufficient PALING AKHIR.
+// Alasan epochs/htlc-refund di belakang: keduanya timeout menunggu
+// signed refund epoch; fail htlc-refund meninggalkan
+// cleanupPending yang memblokir semua mission_run berikut — jadi
+// keduanya tidak boleh jalan sebelum misi lain sempat dicoba
+// (fail epochs terbukti tidak memblokir misi berikut di run 2).
+// Alasan transfer-insufficient paling akhir (8 Des 21:08 WIB):
+// misi ini GAGAL 2 run berturut-turut (run 5 & 6) karena lag
+// sinkronisasi node publik, dan kegagalannya memblokir 9 misi
+// lain yang belum pernah dicoba. Dipindah ke akhir supaya misi
+// lain sempat dicoba dulu dan node punya waktu sync lebih lama.
+// Catatan: bila htlc-refund fail dan meninggalkan cleanupPending,
+// transfer-insufficient sesudahnya bisa ikut terblokir di run itu
+// (misi ini sudah pernah PASS di run 2).
 // Tidak ada ketergantungan urutan antar-misi yang terdokumentasi.
 // Nilai confirmTnk/maxFee TIDAK berubah dari urutan lama.
 export const LIVE_MISSIONS = [
   { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
   { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
-  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
   { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
@@ -41,6 +48,7 @@ export const LIVE_MISSIONS = [
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
   { id: 'epochs', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
+  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
 ];
 
 export const MISSION_STATUSES = ['pass', 'fail', 'blocked', 'skipped'];
