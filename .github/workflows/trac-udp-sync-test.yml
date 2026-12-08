@@ -165,7 +165,13 @@ jobs:
           mkdir -p ~/agent-hub/registry/bundled-backup
           cp ~/agent-hub/registry/index.json ~/agent-hub/registry/index.json.sig ~/agent-hub/registry/bundled-backup/ || true
           cp "$WS/trac-test/registry-20261204/index.json" "$WS/trac-test/registry-20261204/index.json.sig" ~/agent-hub/registry/
-          AGENT_HUB_COUNTER=off agent-hub start
+          # PENTING: daemon HARUS di-start dengan TRAC_INDEX_URL=off,
+          # kalau tidak daemon mengambil registry live (saat ini Challenge
+          # 0.2.20) dan mengalahkan bundled pinned 0.2.16 — itulah yang
+          # membuat run 2 & 3 gagal (search hanya menemukan 0.2.20).
+          # Dengan 'off', daemon hanya memakai bundled registry yang
+          # sudah diganti salinan bertanda tangan 4 Des di atas.
+          TRAC_INDEX_URL=off AGENT_HUB_COUNTER=off agent-hub start
           agent-hub doctor
           agent-hub status
       - name: Install Challenge app + wallet TEST BARU + amati sync
