@@ -7,17 +7,30 @@
 // Alur (semua lewat MCP stdio `agent-hub mcp`):
 //   hub_search -> hub_install_plan (0.2.16, sha256 dicek persis)
 //   -> hub_security_scan -> hub_submit_review -> hub_confirm_install
-//   -> challenge_wallet_import {file: TRAC_KEYPAIR_FILE} (wallet
-//      Challenge ASLI dari GitHub secret; alamat HARUS cocok persis
-//      dengan testtrac13ptl...qfnu94, kalau tidak BERHENTI) -> file
-//      keypair sementara DIHAPUS segera setelah import
+//   -> challenge_wallet_import LEWAT CLI (bukan MCP — hub MCP tidak
+//      mengekspos challenge_wallet_import, run 1 gagal McpError
+//      -32602 Unknown tool): `node <app>/bin/challenge.mjs wallet
+//      import <file>` bicara ke app yang sedang jalan lewat control
+//      socket (control.mjs serve -> challenge.call internal, yang
+//      PUNYA case wallet_import). Alamat HARUS cocok persis dengan
+//      testtrac13ptl...qfnu94, kalau tidak BERHENTI. File keypair
+//      sementara DIHAPUS segera setelah import.
 //   -> poll challenge_node_status sampai synced (30 dtk x 20)
-//   -> challenge_testnet_quote {action:"missions", ids:[3 misi gratis]}
-//      HARUS total "0", kalau tidak misi itu TIDAK dijalankan
-//   -> challenge_mission_run per misi gratis (confirmTnk "0"):
-//      v1-result-codes, epochs, endpoints
-//   -> challenge_autopilot {network:"testnet", confirmTnk:"0",
-//      minutes:15, waitSeconds:300} lalu amati status berkala
+//   -> challenge_testnet_quote (best-effort, informatif)
+//   -> challenge_mission_run SEMUA misi live-testnet dalam budget
+//      autopilot 1,92 TNK: gratis dulu (v1-result-codes, epochs,
+//      endpoints), lalu berbayar menaik (transfer-insufficient 0,13;
+//      htlc-refund 0,13; htlc-claim 0,16; htlc-multisig 0,16;
+//      transfers 0,19; htlc-metadata 0,29; htlc-broadcast 0,29;
+//      htlc-app-fees 0,39; validator-publication 0,42).
+//      SEBELUM tiap misi: cek saldo wallet >= confirmTnk DAN sisa
+//      budget fee cukup. Bila KURANG -> catat shortfall persis
+//      (misi, butuh berapa TNK, saldo saat itu) + skip misi itu;
+//      JANGAN gagalkan diam-diam, JANGAN ubah misi berbayar jadi
+//      gratis. Top-up dari wallet TAP dilakukan main agent dari VM.
+//   -> challenge_autopilot {network:"testnet",
+//      confirmTnk: sisa budget (1,92 - fee terpakai), minutes:15,
+//      waitSeconds:300} lalu amati status berkala
 //   -> snapshot akhir challenge_status + challenge_mission_list
 //
 // BATAS KEAMANAN (mutlak):
@@ -30,17 +43,22 @@
 //   JANGAN PERNAH mencetak isi file keypair / secret ke log.
 // - TIDAK salin wallet-backup.json (seed phrase), TIDAK kirim TNK,
 //   TIDAK transfer, TIDAK klaim faucet untuk wallet mana pun.
+//   Satu-satunya pengiriman TNK yang diizinkan di run BERIKUTNYA
+//   (bukan run ini) adalah join validator 0,33 TNK — itu pun
+//   workflow terpisah dengan quote dulu.
 // - TIDAK challenge_validator_join / become_validator /
-//   request_whitelist / unstake. Join validator butuh konfirmasi
-//   terpisah dari user.
-// - Hanya misi dengan quote total 0. Misi berbayar TIDAK dijalankan.
+//   request_whitelist / unstake di run ini.
+// - Misi hanya dalam budget autopilot 1,92 TNK (fee kumulatif).
+//   Misi private-network-only TIDAK dijalankan.
 // - TIDAK ada secret repo lain yang dipakai.
 //
 // Hasil ditulis ke trac-autopilot-result.json (cwd) + dicetak ke stdout.
 // Exit 0 = driver selesai (hasil misi apa adanya di JSON).
 // Exit 3 = registry tidak berisi 0.2.16. Exit 4 = 10 mnt belum sync.
-// Exit 5 = security scan fail. Exit 6 = langkah instalasi gagal.
+// Exit 5 = security scan fail. Exit 6 = langkah instalasi/import gagal.
 import fs from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const HOME = process.env.HOME || '/home/runner';
 // SDK MCP resmi yang ter-bundle di AgentHub terinstal (~/agent-hub).
@@ -52,7 +70,24 @@ const EXPECTED_VERSION = '0.2.16';
 const RESULT_PATH = process.env.TRAC_RESULT_PATH || 'trac-autopilot-result.json';
 const POLL_INTERVAL_MS = 30_000;
 const POLL_MAX = 20;
-const FREE_MISSIONS = ['v1-result-codes', 'epochs', 'endpoints'];
+// Semua misi live-testnet + confirmTnk + max fee, dari panel app
+// 0.2.16 (hasil run 4, terverifikasi). Gratis dulu, lalu berbayar
+// menaik — supaya cakupan maksimal dalam budget.
+const LIVE_MISSIONS = [
+  { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
+  { id: 'epochs', confirmTnk: '0', maxFee: '0' },
+  { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
+  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
+  { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
+  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
+  { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
+  { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
+];
+const AUTOPILOT_BUDGET_TNK = 1.92; // budget autopilot user (2 Des 2026)
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
 const AUTOPILOT_MINUTES = 15;
 const AUTOPILOT_OBSERVE_POLLS = 10; // x 60 dtk = 10 mnt observasi
@@ -72,6 +107,9 @@ const result = {
   confirmedLengthMax: 0,
   quote: {},
   missions: [],
+  shortfalls: [], // misi yang butuh TNK melebihi saldo/budget saat itu
+  startBalance: null,
+  feesSpent: null,
   missionListBefore: null,
   missionListAfterMissions: null,
   autopilot: {},
@@ -90,6 +128,40 @@ function fail(code, msg) {
   fs.writeFileSync(RESULT_PATH, JSON.stringify(result, null, 2));
   console.log('RESULT:', JSON.stringify(result, null, 2));
   process.exit(code);
+}
+
+// Jangan pernah mati diam-diam tanpa menulis hasil (pelajaran run 1:
+// McpError tak tertangkap membunuh driver sebelum RESULT ditulis).
+process.on('uncaughtException', (e) => {
+  result.conclusion = `Driver crash (uncaught): ${String(e?.message ?? e).slice(0, 300)}`;
+  result.finishedAt = new Date().toISOString();
+  try { fs.writeFileSync(RESULT_PATH, JSON.stringify(result, null, 2)); } catch {}
+  console.log('RESULT:', JSON.stringify(result, null, 2));
+  process.exit(1);
+});
+process.on('unhandledRejection', (e) => {
+  result.conclusion = `Driver crash (unhandled rejection): ${String(e?.message ?? e).slice(0, 300)}`;
+  result.finishedAt = new Date().toISOString();
+  try { fs.writeFileSync(RESULT_PATH, JSON.stringify(result, null, 2)); } catch {}
+  console.log('RESULT:', JSON.stringify(result, null, 2));
+  process.exit(1);
+});
+
+const execFileAsync = promisify(execFile);
+const toNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+
+// Cari bin Challenge app terinstal di runner (hub install ke
+// ~/.agent-hub/apps/trac-testnet-challenge/<versi>/).
+function findAppBin() {
+  const base = `${HOME}/.agent-hub/apps/trac-testnet-challenge`;
+  const exact = `${base}/${EXPECTED_VERSION}/bin/challenge.mjs`;
+  if (fs.existsSync(exact)) return exact;
+  if (!fs.existsSync(base)) return null;
+  for (const d of fs.readdirSync(base)) {
+    const p = `${base}/${d}/bin/challenge.mjs`;
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 }
 
 function pick(obj, ...keys) {
@@ -214,29 +286,61 @@ const appEntry = apps.find(a => (a.id ?? a.manifest?.id) === 'trac-testnet-chall
 log('hub_status apps:', JSON.stringify(apps.map(a => ({ id: a.id, version: a.version, running: a.running }))));
 
 // 8. Import wallet Challenge ASLI dari file keypair sementara
-//    (ditulis workflow dari GitHub secret). Verifikasi alamat SAMA
-//    PERSIS dengan EXPECTED_WALLET lewat challenge_wallet; bila beda
-//    -> BERHENTI (exit 6), misi tidak dijalankan. File sementara
-//    DIHAPUS segera setelah import (dan dicek sudah hilang).
+//    (ditulis workflow dari GitHub secret) LEWAT CLI app — BUKAN
+//    MCP (hub MCP tidak mengekspos challenge_wallet_import; run 1
+//    gagal McpError -32602). CLI `challenge wallet import` bicara
+//    ke app yang sedang jalan lewat control socket (control.mjs
+//    serve -> challenge.call internal, yang PUNYA case
+//    wallet_import) dan langsung connect wallet ke sesi testnet.
+//    Verifikasi alamat SAMA PERSIS dengan EXPECTED_WALLET lewat
+//    challenge_wallet MCP; bila beda -> BERHENTI (exit 6).
+//    File sementara DIHAPUS segera setelah import.
 const KEYPAIR_FILE = process.env.TRAC_KEYPAIR_FILE;
 if (!KEYPAIR_FILE || !fs.existsSync(KEYPAIR_FILE)) {
   fail(6, 'File keypair secret tidak tersedia (TRAC_KEYPAIR_FILE tidak diset / file tidak ada). Berhenti sebelum import wallet.');
 }
-const imp = await call('challenge_wallet_import', { file: KEYPAIR_FILE }, 120_000);
-log('challenge_wallet_import OK:', JSON.stringify(imp.parsed).slice(0, 200));
+const APP_BIN = findAppBin();
+if (!APP_BIN) {
+  fail(6, 'Bin Challenge app tidak ditemukan di ~/.agent-hub/apps/trac-testnet-challenge/. Berhenti sebelum import wallet.');
+}
+log('app bin:', APP_BIN);
+let cliOut = '';
+try {
+  const r = await execFileAsync('node', [APP_BIN, 'wallet', 'import', KEYPAIR_FILE, '--data', `${HOME}/.trac-testnet-challenge`], { timeout: 120_000 });
+  cliOut = (r.stdout ?? '').trim();
+  log('CLI wallet import stdout:', cliOut.slice(0, 300));
+} catch (e) {
+  const errOut = String(e?.stdout ?? '').trim();
+  const errMsg = String(e?.message ?? e).slice(0, 400);
+  log('CLI wallet import GAGAL:', errMsg, '| stdout:', errOut.slice(0, 200));
+  // Hapus file keypair walau import gagal (jangan tertinggal di runner).
+  try { fs.rmSync(KEYPAIR_FILE, { force: true }); } catch {}
+  fail(6, `CLI wallet import gagal: ${errMsg}`);
+}
 let keypairDeleted = false;
 try { fs.rmSync(KEYPAIR_FILE, { force: true }); keypairDeleted = !fs.existsSync(KEYPAIR_FILE); } catch {}
 log('file keypair sementara dihapus:', keypairDeleted);
 if (!keypairDeleted) {
   fail(6, 'File keypair sementara GAGAL dihapus setelah import. Berhenti demi keamanan — misi tidak dijalankan.');
 }
-const wCheck = await call('challenge_wallet', {}, 60_000);
-const walletAddress = wCheck.parsed?.address ?? wCheck.parsed?.wallet?.address ?? imp.parsed?.address;
-log('challenge_wallet -> alamat:', walletAddress);
+let walletAddress = null;
+let walletBalance = null;
+for (let i = 0; i < 6; i++) {
+  try {
+    const wCheck = await call('challenge_wallet', {}, 60_000);
+    walletAddress = wCheck.parsed?.address ?? wCheck.parsed?.wallet?.address ?? null;
+    walletBalance = wCheck.parsed?.balance ?? wCheck.parsed?.wallet?.balance ?? null;
+  } catch (e) {
+    log(`challenge_wallet cek ${i + 1}/6 error:`, e.message.slice(0, 150));
+  }
+  log(`challenge_wallet cek ${i + 1}/6 -> alamat: ${walletAddress} saldo: ${walletBalance}`);
+  if (walletAddress === EXPECTED_WALLET && walletBalance !== null && walletBalance !== undefined) break;
+  if (i < 5) await sleep(10_000);
+}
 if (walletAddress !== EXPECTED_WALLET) {
   fail(6, `Alamat hasil import TIDAK COCOK: ${walletAddress} (harapan ${EXPECTED_WALLET}). Berhenti — misi tidak dijalankan.`);
 }
-result.wallet = { address: walletAddress, funded: true, balance: '2 TNK (whitelisted)', keypairFileDeleted: true, note: 'Wallet Challenge ASLI, diimpor dari GitHub secret TRAC_CHALLENGE_KEYPAIR' };
+result.wallet = { address: walletAddress, funded: true, balance: String(walletBalance), keypairFileDeleted: true, note: 'Wallet Challenge ASLI, diimpor via CLI dari GitHub secret TRAC_CHALLENGE_KEYPAIR' };
 
 // 9. Poll node status sampai synced (10 menit).
 for (let i = 0; i < POLL_MAX; i++) {
@@ -281,40 +385,81 @@ try {
   log('mission_list before error:', e.message.slice(0, 200));
 }
 
-// 11. Quote preflight untuk 3 misi gratis — HARUS total 0.
+// 11. Quote preflight (best-effort, informatif saja — nilai panel
+//     0.2.16 yang dipakai sebagai acuan confirmTnk tiap misi).
 try {
-  const q = await call('challenge_testnet_quote', { action: 'missions', ids: FREE_MISSIONS }, 120_000);
+  const q = await call('challenge_testnet_quote', { action: 'missions', ids: LIVE_MISSIONS.map(m => m.id) }, 120_000);
   result.quote = q.parsed ?? { text: q.text };
-  log('quote free missions:', JSON.stringify(result.quote));
+  log('quote missions:', JSON.stringify(result.quote).slice(0, 500));
 } catch (e) {
   result.quote = { error: String(e.message).slice(0, 300) };
-  log('quote error:', e.message.slice(0, 200));
+  log('quote error (lanjut dengan nilai panel):', e.message.slice(0, 200));
 }
-const quoteTotal = result.quote?.total;
-const quoteIsZero = quoteTotal === '0' || quoteTotal === 0;
-if (!quoteIsZero) {
-  log(`Quote total BUKAN 0 (${JSON.stringify(quoteTotal)}) — misi gratis TIDAK dijalankan.`);
-  result.missions = FREE_MISSIONS.map(id => ({ id, skipped: true, reason: `quote total ${JSON.stringify(quoteTotal)} bukan 0` }));
-} else {
-  // 12. Jalankan 3 misi gratis satu per satu (confirmTnk "0").
-  for (const id of FREE_MISSIONS) {
-    const t0 = Date.now();
-    const entry = { id, confirmTnk: '0', durationMs: null, ok: null, result: null, error: null };
-    try {
-      const r = await call('challenge_mission_run', { id, network: 'testnet', confirmTnk: '0', waitSeconds: 300 }, 900_000);
-      entry.durationMs = Date.now() - t0;
-      entry.ok = true;
-      entry.result = r.parsed ?? { text: r.text };
-      log(`mission ${id}: OK ${entry.durationMs}ms`, JSON.stringify(entry.result).slice(0, 600));
-    } catch (e) {
-      entry.durationMs = Date.now() - t0;
-      entry.ok = false;
-      entry.error = String(e.message).slice(0, 500);
-      log(`mission ${id}: TOOL ERROR ${entry.durationMs}ms:`, entry.error);
-    }
+
+// Saldo awal (acuan fee terpakai vs budget 1,92 TNK).
+async function readBalance() {
+  try {
+    const w = await call('challenge_wallet', {}, 60_000);
+    return toNum(w.parsed?.balance ?? w.parsed?.wallet?.balance);
+  } catch { return null; }
+}
+result.startBalance = await readBalance();
+log('saldo awal Challenge:', result.startBalance);
+let feesSpent = 0;
+
+// 12. Jalankan SEMUA misi live-testnet dalam budget (gratis dulu,
+//     lalu berbayar menaik). Sebelum tiap misi: cek saldo >=
+//     confirmTnk DAN sisa budget fee cukup; bila kurang -> catat
+//     shortfall + skip (JANGAN gagal diam-diam).
+for (const m of LIVE_MISSIONS) {
+  const need = toNum(m.confirmTnk);
+  const maxFee = toNum(m.maxFee);
+  const bal = await readBalance();
+  const spent = (result.startBalance !== null && bal !== null) ? Math.max(0, result.startBalance - bal) : feesSpent;
+  feesSpent = spent;
+  const budgetLeft = AUTOPILOT_BUDGET_TNK - spent;
+  const entry = { id: m.id, confirmTnk: m.confirmTnk, maxFee: m.maxFee, balanceBefore: bal, budgetLeft: +budgetLeft.toFixed(4), durationMs: null, ok: null, skipped: false, result: null, error: null };
+  if (bal === null || bal < need || budgetLeft < maxFee) {
+    const reason = bal === null
+      ? 'saldo tidak terbaca'
+      : bal < need
+        ? `saldo ${bal} TNK < confirmTnk ${m.confirmTnk} TNK`
+        : `sisa budget fee ${budgetLeft.toFixed(4)} TNK < max fee ${m.maxFee} TNK`;
+    entry.skipped = true;
+    entry.reason = reason;
+    result.shortfalls.push({ mission: m.id, neededTnk: m.confirmTnk, maxFee: m.maxFee, balance: bal, budgetLeft: +budgetLeft.toFixed(4), reason });
+    log(`mission ${m.id}: SKIP shortfall — ${reason}`);
     result.missions.push(entry);
+    continue;
   }
+  const t0 = Date.now();
+  try {
+    const r = await call('challenge_mission_run', { id: m.id, network: 'testnet', confirmTnk: m.confirmTnk, waitSeconds: 300 }, 900_000);
+    entry.durationMs = Date.now() - t0;
+    entry.ok = true;
+    entry.result = r.parsed ?? { text: r.text };
+    log(`mission ${m.id}: OK ${entry.durationMs}ms`, JSON.stringify(entry.result).slice(0, 600));
+  } catch (e) {
+    entry.durationMs = Date.now() - t0;
+    const msg = String(e.message ?? e);
+    if (/balance|insufficient|fund/i.test(msg)) {
+      entry.skipped = true;
+      entry.reason = `tool menolak (dana): ${msg.slice(0, 200)}`;
+      result.shortfalls.push({ mission: m.id, neededTnk: m.confirmTnk, maxFee: m.maxFee, balance: bal, budgetLeft: +budgetLeft.toFixed(4), reason: entry.reason });
+      log(`mission ${m.id}: SKIP shortfall (tool) — ${msg.slice(0, 200)}`);
+    } else {
+      entry.ok = false;
+      entry.error = msg.slice(0, 500);
+      log(`mission ${m.id}: TOOL ERROR ${entry.durationMs}ms:`, entry.error);
+    }
+  }
+  const balAfter = await readBalance();
+  entry.balanceAfter = balAfter;
+  if (result.startBalance !== null && balAfter !== null) feesSpent = Math.max(0, result.startBalance - balAfter);
+  result.missions.push(entry);
 }
+result.feesSpent = +feesSpent.toFixed(4);
+log('fee terpakai setelah misi:', result.feesSpent, 'TNK | shortfalls:', result.shortfalls.length);
 
 // 13. Snapshot mission list sesudah misi.
 try {
@@ -325,10 +470,16 @@ try {
   log('mission_list after missions error:', e.message.slice(0, 200));
 }
 
-// 14. Autopilot (confirmTnk "0", budget 15 menit, tunggu maks 300 dtk).
+// 14. Autopilot (confirmTnk = sisa budget 1,92 TNK dikurangi fee
+//     terpakai, dibatasi saldo saat itu; budget 15 menit, tunggu
+//     maks 300 dtk).
 {
+  const balAp = await readBalance();
+  const budgetLeftAp = Math.max(0, AUTOPILOT_BUDGET_TNK - feesSpent);
+  const apConfirm = String(Math.max(0, Math.floor(Math.min(budgetLeftAp, balAp ?? 0) * 100) / 100));
+  log(`autopilot confirmTnk: ${apConfirm} (sisa budget ${budgetLeftAp.toFixed(4)}, saldo ${balAp})`);
   const t0 = Date.now();
-  const ap = { args: { network: 'testnet', confirmTnk: '0', minutes: AUTOPILOT_MINUTES, waitSeconds: 300 }, durationMs: null, ok: null, result: null, error: null, observePolls: [] };
+  const ap = { args: { network: 'testnet', confirmTnk: apConfirm, minutes: AUTOPILOT_MINUTES, waitSeconds: 300 }, durationMs: null, ok: null, result: null, error: null, observePolls: [] };
   try {
     const r = await call('challenge_autopilot', ap.args, 600_000);
     ap.durationMs = Date.now() - t0;
@@ -415,7 +566,7 @@ const passed = result.missions.filter(m => m.ok === true).length;
 const failed = result.missions.filter(m => m.ok === false).length;
 const skipped = result.missions.filter(m => m.skipped).length;
 result.finishedAt = new Date().toISOString();
-result.conclusion = `Autopilot run selesai. Sync YA (peers max ${result.peersMax}). Misi gratis: ${passed} OK / ${failed} tool-error / ${skipped} skip dari ${FREE_MISSIONS.length} (${FREE_MISSIONS.join(', ')}). Autopilot call ok=${result.autopilot.ok}, observasi ${result.autopilot.observePolls?.length ?? 0} poll. Wallet akhir: ${JSON.stringify(result.walletFinal ?? {})}.`;
+result.conclusion = `Autopilot run selesai. Sync YA (peers max ${result.peersMax}). Wallet ASLI ${result.wallet.address} saldo awal ${result.startBalance} TNK, fee terpakai ${result.feesSpent} TNK. Misi live: ${passed} OK / ${failed} tool-error / ${skipped} skip-shortfall dari ${LIVE_MISSIONS.length}. Shortfalls: ${result.shortfalls.length} (${result.shortfalls.map(s => `${s.mission} butuh ${s.neededTnk} TNK, saldo ${s.balance}`).join('; ') || 'tidak ada'}). Autopilot call ok=${result.autopilot.ok} confirmTnk=${result.autopilot.args?.confirmTnk}, observasi ${result.autopilot.observePolls?.length ?? 0} poll. Wallet akhir: ${JSON.stringify(result.walletFinal ?? {})}.`;
 fs.writeFileSync(RESULT_PATH, JSON.stringify(result, null, 2));
 console.log('RESULT:', JSON.stringify(result, null, 2));
 await client.close();

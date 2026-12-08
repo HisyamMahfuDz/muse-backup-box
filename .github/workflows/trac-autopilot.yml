@@ -120,10 +120,12 @@ jobs:
           chmod 600 "$TRAC_KEYPAIR_FILE"
           unset TRAC_CHALLENGE_KEYPAIR
           # Driver MCP (lihat trac-test/autopilot-and-missions.mjs):
-          # plan -> scan -> review -> confirm -> wallet IMPORT (ASLI,
-          # alamat HARUS cocok persis, lalu file sementara DIHAPUS)
-          # -> poll sync -> quote (harus 0) -> 3 misi gratis
-          # -> autopilot confirmTnk 0 (15 mnt) + observasi 10 mnt.
+          # plan -> scan -> review -> confirm -> wallet IMPORT via
+          # CLI app (control socket; MCP tidak mengekspos import)
+          # alamat HARUS cocok persis, lalu file sementara DIHAPUS
+          # -> poll sync -> quote -> semua misi live dalam budget
+          # 1,92 TNK (shortfall dicatat, bukan gagal diam-diam)
+          # -> autopilot confirmTnk sisa budget (15 mnt) + observasi.
           # Berhenti di observasi — JANGAN join validator, JANGAN
           # kirim TNK, JANGAN klaim faucet.
           node trac-test/autopilot-and-missions.mjs
