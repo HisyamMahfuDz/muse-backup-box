@@ -7,7 +7,10 @@
 // Alur (semua lewat MCP stdio `agent-hub mcp`):
 //   hub_search -> hub_install_plan (0.2.16, sha256 dicek persis)
 //   -> hub_security_scan -> hub_submit_review -> hub_confirm_install
-//   -> challenge_wallet_create {} (wallet TEST BARU, tanpa dana)
+//   -> challenge_wallet_import {file: TRAC_KEYPAIR_FILE} (wallet
+//      Challenge ASLI dari GitHub secret; alamat HARUS cocok persis
+//      dengan testtrac13ptl...qfnu94, kalau tidak BERHENTI) -> file
+//      keypair sementara DIHAPUS segera setelah import
 //   -> poll challenge_node_status sampai synced (30 dtk x 20)
 //   -> challenge_testnet_quote {action:"missions", ids:[3 misi gratis]}
 //      HARUS total "0", kalau tidak misi itu TIDAK dijalankan
@@ -18,12 +21,20 @@
 //   -> snapshot akhir challenge_status + challenge_mission_list
 //
 // BATAS KEAMANAN (mutlak):
-// - Wallet TEST BARU saja. TIDAK salin wallet-backup.json, TIDAK pakai
-//   alamat Challenge asli, TIDAK kirim TNK, TIDAK klaim faucet.
-// - TIDAK challenge_validator_join / become_validator / request_whitelist.
-//   TIDAK import keypair. TIDAK simpan keypair test wallet sebagai secret.
+// - Wallet Challenge ASLI (whitelisted, 2 TNK), diimpor dari file
+//   sementara TRAC_KEYPAIR_FILE (ditulis workflow dari GitHub secret
+//   TRAC_CHALLENGE_KEYPAIR; user setuju 8 Des 2026 12:59 WIB).
+//   Alamat hasil import HARUS sama persis dengan EXPECTED_WALLET,
+//   kalau tidak driver BERHENTI (exit 6) dan misi tidak jalan.
+//   File keypair sementara DIHAPUS segera setelah import.
+//   JANGAN PERNAH mencetak isi file keypair / secret ke log.
+// - TIDAK salin wallet-backup.json (seed phrase), TIDAK kirim TNK,
+//   TIDAK transfer, TIDAK klaim faucet untuk wallet mana pun.
+// - TIDAK challenge_validator_join / become_validator /
+//   request_whitelist / unstake. Join validator butuh konfirmasi
+//   terpisah dari user.
 // - Hanya misi dengan quote total 0. Misi berbayar TIDAK dijalankan.
-// - TIDAK ada secret repo yang dipakai.
+// - TIDAK ada secret repo lain yang dipakai.
 //
 // Hasil ditulis ke trac-autopilot-result.json (cwd) + dicetak ke stdout.
 // Exit 0 = driver selesai (hasil misi apa adanya di JSON).
@@ -42,6 +53,7 @@ const RESULT_PATH = process.env.TRAC_RESULT_PATH || 'trac-autopilot-result.json'
 const POLL_INTERVAL_MS = 30_000;
 const POLL_MAX = 20;
 const FREE_MISSIONS = ['v1-result-codes', 'epochs', 'endpoints'];
+const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
 const AUTOPILOT_MINUTES = 15;
 const AUTOPILOT_OBSERVE_POLLS = 10; // x 60 dtk = 10 mnt observasi
 
@@ -201,11 +213,30 @@ const apps = status.parsed?.apps ?? [];
 const appEntry = apps.find(a => (a.id ?? a.manifest?.id) === 'trac-testnet-challenge');
 log('hub_status apps:', JSON.stringify(apps.map(a => ({ id: a.id, version: a.version, running: a.running }))));
 
-// 8. Buat wallet TEST BARU (tanpa dana, tanpa kait ke wallet asli).
-const wallet = await call('challenge_wallet_create', {}, 120_000);
-const walletAddress = wallet.parsed?.address ?? wallet.parsed?.wallet?.address ?? JSON.stringify(wallet.parsed).slice(0, 200);
-log('challenge_wallet_create -> TEST wallet:', walletAddress);
-result.wallet = { address: walletAddress, funded: false, note: 'TEST wallet baru di runner, tanpa dana' };
+// 8. Import wallet Challenge ASLI dari file keypair sementara
+//    (ditulis workflow dari GitHub secret). Verifikasi alamat SAMA
+//    PERSIS dengan EXPECTED_WALLET lewat challenge_wallet; bila beda
+//    -> BERHENTI (exit 6), misi tidak dijalankan. File sementara
+//    DIHAPUS segera setelah import (dan dicek sudah hilang).
+const KEYPAIR_FILE = process.env.TRAC_KEYPAIR_FILE;
+if (!KEYPAIR_FILE || !fs.existsSync(KEYPAIR_FILE)) {
+  fail(6, 'File keypair secret tidak tersedia (TRAC_KEYPAIR_FILE tidak diset / file tidak ada). Berhenti sebelum import wallet.');
+}
+const imp = await call('challenge_wallet_import', { file: KEYPAIR_FILE }, 120_000);
+log('challenge_wallet_import OK:', JSON.stringify(imp.parsed).slice(0, 200));
+let keypairDeleted = false;
+try { fs.rmSync(KEYPAIR_FILE, { force: true }); keypairDeleted = !fs.existsSync(KEYPAIR_FILE); } catch {}
+log('file keypair sementara dihapus:', keypairDeleted);
+if (!keypairDeleted) {
+  fail(6, 'File keypair sementara GAGAL dihapus setelah import. Berhenti demi keamanan — misi tidak dijalankan.');
+}
+const wCheck = await call('challenge_wallet', {}, 60_000);
+const walletAddress = wCheck.parsed?.address ?? wCheck.parsed?.wallet?.address ?? imp.parsed?.address;
+log('challenge_wallet -> alamat:', walletAddress);
+if (walletAddress !== EXPECTED_WALLET) {
+  fail(6, `Alamat hasil import TIDAK COCOK: ${walletAddress} (harapan ${EXPECTED_WALLET}). Berhenti — misi tidak dijalankan.`);
+}
+result.wallet = { address: walletAddress, funded: true, balance: '2 TNK (whitelisted)', keypairFileDeleted: true, note: 'Wallet Challenge ASLI, diimpor dari GitHub secret TRAC_CHALLENGE_KEYPAIR' };
 
 // 9. Poll node status sampai synced (10 menit).
 for (let i = 0; i < POLL_MAX; i++) {
@@ -343,7 +374,8 @@ try {
   result.autopilot = ap;
 }
 
-// 15. Snapshot akhir + cek saldo wallet (harus tetap 0).
+// 15. Snapshot akhir + cek saldo wallet (harus tetap 2 TNK; misi
+//     gratis confirmTnk 0 tidak boleh mengurangi saldo).
 try {
   const fin = await call('challenge_status', {}, 60_000);
   result.finalStatus = trimStatus(fin.parsed);
@@ -375,7 +407,7 @@ try {
     resultsReferenceWallet: addr ? hay.includes(addr) : false,
     resultsCount: (result.missionListFinal?.results ?? []).length,
     resultsSample: (result.missionListFinal?.results ?? []).slice(0, 3),
-    note: 'Runner ephemeral: hasil misi tersimpan di state lokal app di runner dan hilang saat job selesai. Bila undian validator membaca progres dari wallet on-chain/state testnet, wallet fresh tiap run mereset progres; bila dari state lokal, progres juga hilang tiap run. Bukti di atas (apakah results merujuk alamat wallet) + tidak adanya persistensi adalah dasar keputusan.',
+    note: 'Wallet Challenge ASLI dipakai di run ini (bukan wallet fresh): alamat wallet sama di setiap run, jadi progres misi yang tercatat per-wallet dapat terakumulasi antar-run. State lokal app di runner tetap hilang saat job selesai; progres yang bertahan adalah yang tercatat on-chain / di state testnet per alamat wallet.',
   };
 }
 

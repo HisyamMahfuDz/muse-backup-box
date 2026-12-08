@@ -24,14 +24,21 @@
 # registry live. Tanda tangan diverifikasi hub sendiri.
 #
 # BATAS KEAMANAN (mutlak, jangan dilanggar saat menjalankan):
-# - Wallet yang dibuat di runner adalah wallet TEST BARU (fresh).
-#   JANGAN salin ~/workspace/trac/wallet-backup.json ke repo/runner,
-#   JANGAN pakai alamat Challenge asli, JANGAN kirim TNK apa pun,
-#   JANGAN klaim faucet untuk wallet mana pun.
+# - Wallet yang dipakai adalah wallet Challenge ASLI
+#   (testtrac13ptl...qfnu94, whitelisted, 2 TNK) — diimpor dari
+#   GitHub Actions secret TRAC_CHALLENGE_KEYPAIR (user setuju
+#   8 Des 2026 12:59 WIB). Secret ditulis ke file sementara mode 600
+#   di $RUNNER_TEMP, diimpor, lalu DIHAPUS segera oleh driver
+#   (langkah cleanup if:always() menghapus lagi bila driver gagal).
+#   JANGAN PERNAH mencetak isi secret/file keypair (jangan set -x
+#   di sekitar langkah itu, jangan cat file-nya).
+# - JANGAN salin ~/workspace/trac/wallet-backup.json (seed phrase)
+#   ke mana pun. JANGAN kirim TNK, JANGAN transfer, JANGAN klaim
+#   faucet untuk wallet mana pun.
 # - JANGAN jalankan challenge_validator_join / become_validator /
-#   request_whitelist. JANGAN import keypair apa pun ke runner.
-#   JANGAN simpan keypair test wallet sebagai secret repo.
-# - Workflow TIDAK butuh secret repo apa pun. Jangan tambahkan token.
+#   request_whitelist / unstake. Join validator butuh konfirmasi
+#   terpisah dari user.
+# - Hanya misi dengan quote total 0. Misi berbayar TIDAK dijalankan.
 # - Tarball yang di-commit TIDAK mengandung secret (sudah diaudit
 #   2 Des 2026; hash terverifikasi vs registry bertanda tangan).
 # - Semua path repo absolut ($GITHUB_WORKSPACE) — langkah npm ci
@@ -98,18 +105,31 @@ jobs:
           TRAC_INDEX_URL=off AGENT_HUB_COUNTER=off agent-hub start
           agent-hub doctor
           agent-hub status
-      - name: Install Challenge app + wallet TEST BARU + misi gratis + autopilot
+      - name: Install Challenge app + import wallet ASLI + misi gratis + autopilot
         env:
           AGENT_HUB_COUNTER: off
           TRAC_RESULT_PATH: trac-autopilot-result.json
+          TRAC_CHALLENGE_KEYPAIR: ${{ secrets.TRAC_CHALLENGE_KEYPAIR }}
+          TRAC_KEYPAIR_FILE: ${{ runner.temp }}/trac-keypair.json
         run: |
+          # Tulis secret keypair ke file sementara (mode 600, di
+          # $RUNNER_TEMP yang dihapus runner setelah job). JANGAN
+          # mencetak isinya (tanpa set -x, tanpa cat).
+          umask 077
+          printf '%s' "$TRAC_CHALLENGE_KEYPAIR" > "$TRAC_KEYPAIR_FILE"
+          chmod 600 "$TRAC_KEYPAIR_FILE"
+          unset TRAC_CHALLENGE_KEYPAIR
           # Driver MCP (lihat trac-test/autopilot-and-missions.mjs):
-          # plan -> scan -> review -> confirm -> wallet create (TEST)
+          # plan -> scan -> review -> confirm -> wallet IMPORT (ASLI,
+          # alamat HARUS cocok persis, lalu file sementara DIHAPUS)
           # -> poll sync -> quote (harus 0) -> 3 misi gratis
           # -> autopilot confirmTnk 0 (15 mnt) + observasi 10 mnt.
           # Berhenti di observasi — JANGAN join validator, JANGAN
-          # kirim TNK, JANGAN klaim faucet, JANGAN import keypair.
+          # kirim TNK, JANGAN klaim faucet.
           node trac-test/autopilot-and-missions.mjs
+      - name: Hapus file keypair sementara (bila driver gagal sebelum menghapus)
+        if: always()
+        run: rm -f "${{ runner.temp }}/trac-keypair.json"
       - name: Simpan hasil + log hub sebagai artefak
         if: always()
         uses: actions/upload-artifact@v4
