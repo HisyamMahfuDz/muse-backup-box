@@ -147,20 +147,24 @@ jobs:
         env:
           AGENT_HUB_COUNTER: off
         run: |
-          echo "ea622740a02c68bb534241a968edd0cbef25a7386efa7a8072679c8c42389d16  trac-test/agent-hub-v0.2.32.tar.gz" | sha256sum -c -
-          echo "2850e39122e5c012ed337eee0361ce1f559fecda32f3e11e50c9000b44d5312f  trac-test/challenge-v0.2.16.tar.gz" | sha256sum -c -
+          # Semua path repo absolut ($GITHUB_WORKSPACE) — langkah ini
+          # cd ke ~/agent-hub untuk npm ci, jadi path relatif trac-test/
+          # akan rusak sesudah cd (bug run pertama).
+          WS="$GITHUB_WORKSPACE"
+          echo "ea622740a02c68bb534241a968edd0cbef25a7386efa7a8072679c8c42389d16  $WS/trac-test/agent-hub-v0.2.32.tar.gz" | sha256sum -c -
+          echo "2850e39122e5c012ed337eee0361ce1f559fecda32f3e11e50c9000b44d5312f  $WS/trac-test/challenge-v0.2.16.tar.gz" | sha256sum -c -
           mkdir -p ~/agent-hub
-          tar -xzf trac-test/agent-hub-v0.2.32.tar.gz -C ~/agent-hub --strip-components=1
+          tar -xzf "$WS/trac-test/agent-hub-v0.2.32.tar.gz" -C ~/agent-hub --strip-components=1
           cd ~/agent-hub && npm ci --ignore-scripts
           sudo npm link --ignore-scripts || npm link --ignore-scripts
           agent-hub version
           # Registry bundled tarball (2 Des, Challenge 0.2.11) diganti
           # salinan bertanda tangan 4 Des 2026 (Challenge 0.2.16).
           # Hub memverifikasi tanda tangan sendiri saat memuat.
-          echo "9699017fc81d0abafe06e638522d84b16c65fa0f1e2efd19ec4b9b8cf6db8fa2  trac-test/registry-20261204/index.json" | sha256sum -c -
+          echo "9699017fc81d0abafe06e638522d84b16c65fa0f1e2efd19ec4b9b8cf6db8fa2  $WS/trac-test/registry-20261204/index.json" | sha256sum -c -
           mkdir -p ~/agent-hub/registry/bundled-backup
           cp ~/agent-hub/registry/index.json ~/agent-hub/registry/index.json.sig ~/agent-hub/registry/bundled-backup/ || true
-          cp trac-test/registry-20261204/index.json trac-test/registry-20261204/index.json.sig ~/agent-hub/registry/
+          cp "$WS/trac-test/registry-20261204/index.json" "$WS/trac-test/registry-20261204/index.json.sig" ~/agent-hub/registry/
           AGENT_HUB_COUNTER=off agent-hub start
           agent-hub doctor
           agent-hub status
