@@ -12,6 +12,8 @@ import {
   autopilotConfirmFromQuote,
   summarizeMissions,
   fmtTnk,
+  isRetryableWriteAccessFail,
+  soakDecision,
 } from './mission-outcome.mjs';
 
 // Fixture: respons blocked persis seperti di autopilot-run2-result.json
@@ -196,4 +198,74 @@ test('LIVE_MISSIONS: 12 misi unik, confirmTnk/maxFee tidak berubah dari urutan l
   assert.deepEqual(byId['transfer-insufficient'], { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' });
   const totalMaxFee = LIVE_MISSIONS.reduce((s, m) => s + Number(m.maxFee), 0);
   assert.equal(fmtTnk(totalMaxFee), '0.78'); // = fees di quote run 2–4
+});
+
+// Fixture run 47: htlc-claim ditolak validator tanpa akses tulis,
+// cost 0, 1,5 dtk — aman di-retry (rotasi validator).
+const CLAIM_FAIL_RUN47 = {
+  terminalState: 'fail',
+  terminalMessage: 'The public testnet validator refused da5f741d38e29dd6563b24e934d0ce4dd6fd1997c182a63f9c51fa80900d3001 (RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS).',
+  terminalCost: '0',
+};
+// Fixture run 44–46: konfirmasi pending, cost 0,03 escrow —
+// TIDAK boleh di-retry (cleanupPending akan memblokir).
+const CLAIM_FAIL_RUN44 = {
+  terminalState: 'fail',
+  terminalMessage: 'Signed public testnet confirmation is pending for 4a2b91757b985783a9b4e843f5b7a4c78ddb0f2fe35b0073e4ace7ca92d327eb. Testnet TNK return is pending. Still waiting to return testnet TNK.',
+  terminalCost: '0.03',
+};
+
+test('isRetryableWriteAccessFail: penolakan write-access cost 0 (run 47) retryable', () => {
+  assert.equal(isRetryableWriteAccessFail(CLAIM_FAIL_RUN47), true);
+});
+
+test('isRetryableWriteAccessFail: konfirmasi pending + escrow (run 44) TIDAK retryable', () => {
+  assert.equal(isRetryableWriteAccessFail(CLAIM_FAIL_RUN44), false);
+});
+
+test('isRetryableWriteAccessFail: write-access tapi cost > 0 TIDAK retryable (anti dobel-spend)', () => {
+  assert.equal(isRetryableWriteAccessFail({ ...CLAIM_FAIL_RUN47, terminalCost: '0.03' }), false);
+  assert.equal(isRetryableWriteAccessFail({ ...CLAIM_FAIL_RUN47, terminalCost: null }), false);
+});
+
+test('isRetryableWriteAccessFail: pass / tanpa pesan TIDAK retryable', () => {
+  assert.equal(isRetryableWriteAccessFail({ terminalState: 'pass', terminalMessage: null, terminalCost: '0' }), false);
+  assert.equal(isRetryableWriteAccessFail({}), false);
+  assert.equal(isRetryableWriteAccessFail(), false);
+});
+
+test('soakDecision: pertumbuhan trickle di head -> selesai', () => {
+  const samples = [
+    { t: 0, signed: 1_700_000 },
+    { t: 30_000, signed: 1_700_070 },
+    { t: 60_000, signed: 1_700_140 },
+  ];
+  const d = soakDecision(samples);
+  assert.equal(d.done, true);
+  assert.match(d.reason, /trickle/);
+});
+
+test('soakDecision: signed masih mengejar cepat -> lanjut soak', () => {
+  const samples = [
+    { t: 0, signed: 1_700_000 },
+    { t: 30_000, signed: 1_701_500 },
+    { t: 60_000, signed: 1_703_000 },
+  ];
+  assert.equal(soakDecision(samples).done, false);
+});
+
+test('soakDecision: batas keras soak -> selesai walau masih mengejar', () => {
+  const samples = [
+    { t: 0, signed: 1_700_000 },
+    { t: 360_000, signed: 1_720_000 },
+  ];
+  const d = soakDecision(samples);
+  assert.equal(d.done, true);
+  assert.match(d.reason, /batas soak/);
+});
+
+test('soakDecision: sampel belum cukup / jendela belum penuh -> lanjut', () => {
+  assert.equal(soakDecision([]).done, false);
+  assert.equal(soakDecision([{ t: 0, signed: 1 }]).done, false);
+  assert.equal(soakDecision([{ t: 0, signed: 1 }, { t: 30_000, signed: 2 }]).done, false);
 });

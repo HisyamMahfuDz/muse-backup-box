@@ -93,6 +93,8 @@ import {
   cleanupGateFromStatus,
   autopilotConfirmFromQuote,
   summarizeMissions,
+  isRetryableWriteAccessFail,
+  soakDecision,
 } from './mission-outcome.mjs';
 
 const HOME = process.env.HOME || '/home/runner';
@@ -114,6 +116,22 @@ const BALANCE_FLOOR_TNK = 0.03; // saldo wallet tidak boleh turun di bawah ini (
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
 const AUTOPILOT_MINUTES = 15;
 const AUTOPILOT_OBSERVE_POLLS = 10; // x 60 dtk = 10 mnt observasi
+// Perbaikan 12 Des 2026 (run 44–47, izin user 08:33 WIB):
+// - Sync-soak sebelum misi tulis pertama: node runner mulai dari
+//   nol, flag synced menyala ~30 dtk padahal node tertinggal
+//   ~3–5 ribu entri dari head; htlc-claim (misi tulis pertama)
+//   FAIL konfirmasi-pending 3 run berturut-turut. Soak mem-poll
+//   panjang signed sampai pertumbuhannya trickle (node di head)
+//   atau batas 6 mnt — lihat soakDecision di mission-outcome.mjs.
+// - Retry penolakan RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS (run 47):
+//   validator tanpa akses tulis menolak sebelum eksekusi (cost 0,
+//   tanpa escrow); kebijakan MSB mewajibkan pengirim rotasi
+//   validator, jadi misi yang sama di-retry maks 2x jeda 45 dtk,
+//   hanya bila cleanupPending false dan saldo/budget tetap lolos.
+const SYNC_SOAK_MAX_MS = 360_000;
+const SYNC_SOAK_POLL_MS = 30_000;
+const WRITE_ACCESS_RETRIES = 2;
+const WRITE_ACCESS_BACKOFF_MS = 45_000;
 
 const result = {
   test: 'trac-autopilot',
@@ -131,6 +149,7 @@ const result = {
   quote: {},
   preflightGate: null, // gate cleanup-pending (perbaikan run 48003798621); null = gate tidak aktif
   preflightStatus: null,
+  syncSoak: null, // soak sync sebelum misi tulis pertama (perbaikan run 44–46)
   missions: [],
   shortfalls: [], // misi yang butuh TNK melebihi saldo/budget saat itu
   startBalance: null,
@@ -539,6 +558,42 @@ let feesSpent = 0;
 const passedBefore = new Set(
   ((result.missionListBefore?.results ?? []).filter(r => r.state === 'pass').map(r => r.mission))
 );
+// 12a. SYNC-SOAK (perbaikan run 44–46): beri node waktu mengejar
+//      head jaringan SEBELUM misi tulis pertama, supaya konfirmasi
+//      signed misi itu tidak kedaluwarsa di batas ~136 dtk app.
+//      Hanya bila masih ada misi tulis (confirmTnk > 0) yang belum
+//      pass; misi gratis/read-only tidak butuh soak. Sampel signed
+//      dicatat ke result.syncSoak untuk kalibrasi run berikut.
+//      Kegagalan membaca status = lewati soak (perilaku lama).
+{
+  const pendingWrites = LIVE_MISSIONS.filter(m => toNum(m.confirmTnk) > 0 && !passedBefore.has(m.id));
+  if (pendingWrites.length > 0) {
+    const samples = [];
+    const t0 = Date.now();
+    let reason = 'soak dilewati (signed tidak terbaca)';
+    while (Date.now() - t0 <= SYNC_SOAK_MAX_MS) {
+      let signed = null;
+      try {
+        const st = await call('challenge_status', {}, 60_000);
+        signed = toNum(trimStatus(st.parsed)?.signed);
+      } catch (e) {
+        log('sync-soak status error:', e.message.slice(0, 150));
+      }
+      if (signed === null) break;
+      samples.push({ t: Date.now() - t0, signed });
+      const d = soakDecision(samples, { maxSoakMs: SYNC_SOAK_MAX_MS });
+      log(`sync-soak: signed=${signed} (+${samples.length > 1 ? signed - samples[0].signed : 0} sejak soak mulai, ${Math.round((Date.now() - t0) / 1000)}s) — ${d.reason}`);
+      reason = d.reason;
+      if (d.done) break;
+      await sleep(SYNC_SOAK_POLL_MS);
+    }
+    result.syncSoak = { samples, reason, waitedMs: Date.now() - t0, pendingWrites: pendingWrites.map(m => m.id) };
+    log(`sync-soak selesai: ${reason} (tunggu ${Math.round((Date.now() - t0) / 1000)}s)`);
+  } else {
+    result.syncSoak = { samples: [], reason: 'tidak ada misi tulis tertunda — soak tidak perlu', waitedMs: 0, pendingWrites: [] };
+  }
+}
+
 // blockedHalt: misi pertama yang mengembalikan { blocked: true } —
 // run misi dihentikan di situ; misi sisanya dicatat BLOCKED
 // (tidak dicoba) karena akan kena blokir yang sama.
@@ -666,6 +721,102 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
     log(`mission ${m.id}: PASS (terminal)`, JSON.stringify(entry.terminalResult).slice(0, 300));
   } else if (entry.status === 'fail') {
     log(`mission ${m.id}: FAIL`, JSON.stringify(entry.terminalResult).slice(0, 300), entry.error ? `— ${entry.error.slice(0, 200)}` : '');
+  }
+  // RETRY WRITE-ACCESS (perbaikan run 47): penolakan
+  // RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS terjadi sebelum eksekusi
+  // (cost 0, tanpa escrow) dan kebijakan MSB mewajibkan pengirim
+  // rotasi validator — retry misi yang sama sesudah jeda singkat
+  // adalah rotasi itu. Syarat tiap retry: helper retryable lolos
+  // (fail + kode persis + cost 0), cleanupPending false, dan cek
+  // saldo/budget yang sama seperti percobaan pertama tetap lolos.
+  // Respons blocked saat retry TIDAK menghalt run di sini — status
+  // fail asal dipertahankan dan misi berikut akan kena blocked +
+  // halt lewat jalur normal. Hasil terminal retry harus lebih baru
+  // (field at) dari hasil sebelumnya supaya tidak membaca sisa lama.
+  entry.attempts = 1;
+  entry.retryLog = [];
+  while (
+    entry.attempts <= WRITE_ACCESS_RETRIES &&
+    isRetryableWriteAccessFail({
+      terminalState: entry.terminalState,
+      terminalMessage: entry.terminalResult?.message ?? null,
+      terminalCost: entry.terminalResult?.cost ?? null,
+    })
+  ) {
+    let gatePending = true;
+    try {
+      const st = await call('challenge_status', {}, 60_000);
+      gatePending = cleanupGateFromStatus(trimStatus(st.parsed)).pending;
+    } catch (e) {
+      log(`mission ${m.id}: retry dibatalkan — status tidak terbaca:`, e.message.slice(0, 150));
+    }
+    if (gatePending) {
+      entry.retryLog.push({ attempt: entry.attempts + 1, skipped: 'cleanupPending true / status tidak terbaca' });
+      log(`mission ${m.id}: retry write-access dibatalkan (cleanupPending/status)`);
+      break;
+    }
+    const balRetry = await readBalance();
+    const spentRetry = (result.startBalance !== null && balRetry !== null) ? Math.max(0, result.startBalance - balRetry) : feesSpent;
+    if (balRetry === null || balRetry - need < BALANCE_FLOOR_TNK || MISSION_BUDGET_TNK - spentRetry < maxFee) {
+      entry.retryLog.push({ attempt: entry.attempts + 1, skipped: `saldo/budget tidak lolos (saldo ${balRetry})` });
+      log(`mission ${m.id}: retry write-access dibatalkan (saldo/budget)`);
+      break;
+    }
+    log(`mission ${m.id}: retry write-access ${entry.attempts}/${WRITE_ACCESS_RETRIES} sesudah jeda ${WRITE_ACCESS_BACKOFF_MS / 1000}s (rotasi validator)`);
+    await sleep(WRITE_ACCESS_BACKOFF_MS);
+    const prevAt = entry.terminalResult?.at ?? null;
+    const rt0 = Date.now();
+    let retryResult = null;
+    let retryError = null;
+    try {
+      const r = await call('challenge_mission_run', { id: m.id, network: 'testnet', confirmTnk: m.confirmTnk, waitSeconds: 300 }, 900_000);
+      retryResult = r.parsed ?? { text: r.text };
+    } catch (e) {
+      retryError = String(e.message ?? e).slice(0, 500);
+    }
+    entry.attempts += 1;
+    if (isBlockedResponse(retryResult)) {
+      entry.retryLog.push({ attempt: entry.attempts, blocked: true, message: retryResult.message ?? null });
+      log(`mission ${m.id}: retry mengembalikan blocked — status fail asal dipertahankan`);
+      break;
+    }
+    const postRetry = await waitForIdle({ timeoutMs: 12 * 60_000, label: `${m.id}-retry${entry.attempts}` });
+    let termRetry = null;
+    for (let p = 0; p < 4; p++) {
+      const mlRetry = await fetchMissionList();
+      termRetry = mlRetry ? terminalResultFor(mlRetry, m.id) : null;
+      if (termRetry && (!prevAt || (termRetry.at && termRetry.at > prevAt))) break;
+      termRetry = null;
+      if (p < 3) await sleep(20_000);
+    }
+    entry.retryLog.push({
+      attempt: entry.attempts,
+      durationMs: Date.now() - rt0,
+      error: retryError,
+      terminalState: termRetry?.state ?? null,
+      terminalMessage: termRetry?.message ?? null,
+      terminalCost: termRetry?.cost ?? null,
+    });
+    entry.result = retryResult;
+    entry.durationMs = (entry.durationMs ?? 0) + (Date.now() - rt0);
+    entry.idleWait = postRetry;
+    entry.terminalState = termRetry?.state ?? entry.terminalState;
+    entry.terminalResult = termRetry
+      ? { state: termRetry.state, cost: termRetry.cost ?? null, message: termRetry.message ?? null, at: termRetry.at ?? null }
+      : entry.terminalResult;
+    if (!postRetry.idle) entry.stuckAfterStop = true;
+    const clsRetry = classifyMissionCall({
+      callResult: retryResult,
+      callError: retryError,
+      terminalState: termRetry?.state ?? null,
+      terminalMessage: termRetry?.message ?? null,
+      idle: postRetry.idle,
+      waitedMs: postRetry.waitedMs,
+    });
+    entry.status = clsRetry.status;
+    entry.ok = clsRetry.ok;
+    entry.error = clsRetry.error;
+    log(`mission ${m.id}: retry ${entry.attempts - 1} -> ${entry.status}`, JSON.stringify(entry.terminalResult).slice(0, 300));
   }
   const balAfter = await readBalance();
   entry.balanceAfter = balAfter;

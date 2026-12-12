@@ -157,6 +157,60 @@ export function autopilotConfirmFromQuote(quote) {
   return { confirmTnk: null, fees, temporary, reason: 'total quote tidak tersedia (tidak ada total, tidak ada fees+temporary)' };
 }
 
+// Fail sementara yang AMAN di-retry di run yang sama (perbaikan
+// 12 Des 2026, run 47): validator penerima menolak tx dengan
+// RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS (kode 7) — validator itu
+// tidak boleh menulis (bukan writer/admin). Kebijakan resmi MSB
+// (docs/v1_result_code_policies.md): kode 7 -> pengirim HARUS
+// rotasi validator. Penolakan terjadi SEBELUM eksekusi: cost 0,
+// tidak ada escrow, tidak ada cleanupPending (run 47: misi
+// sesudahnya lolos menulis). Retry misi yang sama sesudah jeda
+// singkat = rotasi validator secara alami.
+// Syarat ketat supaya tidak ada risiko dobel-spend: terminal fail
+// + pesan memuat kode persis + cost terminal persis 0. Fail
+// konfirmasi-pending (run 44–46, cost 0,03 escrow) TIDAK
+// retryable — retry-nya akan kena blocked cleanupPending.
+export function isRetryableWriteAccessFail({ terminalState = null, terminalMessage = null, terminalCost = null } = {}) {
+  if (terminalState !== 'fail') return false;
+  if (typeof terminalMessage !== 'string' || !terminalMessage.includes('RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS')) return false;
+  const cost = toNum(terminalCost);
+  return cost === 0;
+}
+
+// Keputusan sync-soak sebelum misi tulis pertama (perbaikan
+// 12 Des 2026, run 44–46): node di runner mulai dari nol tiap
+// run; flag synced=true menyala hampir seketika (poll ke-2,
+// confirmedLength 0) padahal node masih tertinggal ~3–5 ribu
+// entri dari head jaringan. htlc-claim (misi tulis pertama)
+// menunggu konfirmasi signed hanya ~136 dtk di dalam app lalu
+// FAIL "confirmation is pending" + escrow 0,03 TNK +
+// cleanupPending yang memblokir semua misi berikut.
+// Soak: poll panjang signed lokal; selama node mengejar head,
+// signed tumbuh jauh lebih cepat dari laju jaringan (~140
+// entri/mnt dari selisih preflight antar-run 2 jam). Begitu
+// pertumbuhan dalam jendela terakhir turun ke level trickle
+// jaringan, node dianggap sudah di head -> mulai misi. Batas
+// keras maxSoakMs supaya run tidak menggantung bila sync tidak
+// pernah mengejar (hasil terburuk = perilaku lama tanpa soak).
+// samples: [{ t: epochMs, signed: number }] urut waktu.
+export function soakDecision(samples, { maxSoakMs = 360_000, windowMs = 60_000, tricklePerWindow = 200 } = {}) {
+  const valid = (samples ?? []).filter(s => s && Number.isFinite(s.t) && Number.isFinite(s.signed));
+  if (valid.length < 2) return { done: false, reason: 'sampel belum cukup' };
+  const first = valid[0];
+  const last = valid[valid.length - 1];
+  if (last.t - first.t >= maxSoakMs) return { done: true, reason: `batas soak ${Math.round(maxSoakMs / 1000)}s tercapai` };
+  // Sampel tertua yang masih dalam jendela trailing.
+  const windowStart = valid.find(s => last.t - s.t <= windowMs);
+  if (!windowStart || last.t - windowStart.t < windowMs * 0.9) {
+    return { done: false, reason: 'jendela trickle belum penuh' };
+  }
+  const growth = last.signed - windowStart.signed;
+  if (growth < tricklePerWindow) {
+    return { done: true, reason: `signed trickle ${growth} entri/${Math.round(windowMs / 1000)}s (< ${tricklePerWindow}) — node di head` };
+  }
+  return { done: false, reason: `signed masih mengejar: +${growth} entri/${Math.round(windowMs / 1000)}s` };
+}
+
 // Hitungan jujur hasil run: pass / fail / blocked / skipped dari
 // field entry.status (bukan dari entry.ok — ok=true dulu ikut
 // menghitung respons blocked sebagai OK).
