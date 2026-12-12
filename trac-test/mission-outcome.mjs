@@ -36,16 +36,38 @@
 // (misi ini sudah pernah PASS di run 2).
 // Tidak ada ketergantungan urutan antar-misi yang terdokumentasi.
 // Nilai confirmTnk/maxFee TIDAK berubah dari urutan lama.
+//
+// URUTAN BARU htlc-claim (perbaikan 12 Des 2026, izin user
+// 09:02 WIB sesudah run 48): htlc-claim dipindah dari misi tulis
+// pertama (posisi 3) ke sesudah validator-publication (posisi 9),
+// sebelum epochs. Alasan: run 44–48 htlc-claim gagal 5x beruntun
+// dengan sebab berganti-ganti (konfirmasi pending, write-access,
+// invalid-payload kode 61) tapi akar sama — node runner dan/atau
+// validator penerima masih mengejar sync saat misi tulis pertama
+// jalan; sync-soak 6 mnt (commit 7529ac4) tidak menutup jaraknya,
+// dan kegagalan claim yang meninggalkan cleanupPending memblokir
+// semua misi sesudahnya (run 48: htlc-multisig BLOCKED, 8 misi
+// tidak dicoba). Preseden yang sama dengan transfer-insufficient
+// (8 Des). Aman dipindah: tiap mission_run mandiri (driver hanya
+// mengirim id + confirmTnk, tanpa state antar-misi), lock dibuat
+// di dalam misi htlc-claim sendiri (run 48: lock tx confirmed
+// sebelum claim tx), dan run 47 membuktikan htlc-multisig,
+// transfers, htlc-metadata, htlc-broadcast PASS tanpa htlc-claim
+// lolos dulu. Claim TETAP sebelum epochs/htlc-refund/
+// transfer-insufficient supaya kegagalan ekor itu (cleanupPending
+// htlc-refund) tidak ikut memblokir claim; sebaliknya bila claim
+// gagal lagi, yang terblokir hanya ekor yang sama seperti dulu.
+// Sync-soak + retry write-access dari commit 7529ac4 dipertahankan.
 export const LIVE_MISSIONS = [
   { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
   { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
-  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
   { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
   { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
   { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
+  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'epochs', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
   { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
@@ -181,8 +203,9 @@ export function isRetryableWriteAccessFail({ terminalState = null, terminalMessa
 // 12 Des 2026, run 44–46): node di runner mulai dari nol tiap
 // run; flag synced=true menyala hampir seketika (poll ke-2,
 // confirmedLength 0) padahal node masih tertinggal ~3–5 ribu
-// entri dari head jaringan. htlc-claim (misi tulis pertama)
-// menunggu konfirmasi signed hanya ~136 dtk di dalam app lalu
+// entri dari head jaringan. htlc-claim (saat itu misi tulis
+// pertama; sejak 12 Des 2026 dipindah ke posisi 9) menunggu
+// konfirmasi signed hanya ~136 dtk di dalam app lalu
 // FAIL "confirmation is pending" + escrow 0,03 TNK +
 // cleanupPending yang memblokir semua misi berikut.
 // Soak: poll panjang signed lokal; selama node mengejar head,

@@ -153,26 +153,44 @@ test('summarizeMissions: hitungan jujur run 2 (3 pass / 2 fail / 7 blocked)', ()
 // cleanupPending tidak memblokir misi lain; transfer-insufficient
 // paling akhir karena gagal 2 run berturut-turut (run 5 & 6,
 // lag sinkronisasi node publik) dan memblokir 9 misi lain.
+// Perbaikan 12 Des 2026 (izin user 09:02 WIB sesudah run 48):
+// htlc-claim dipindah dari misi tulis pertama ke sesudah
+// validator-publication (tetap sebelum epochs) — gagal 5 run
+// beruntun (44–48) karena lag sync node/validator dan
+// cleanupPending-nya memblokir misi sesudahnya.
 const PREVIOUSLY_BLOCKED = [
   'htlc-claim', 'htlc-multisig', 'transfers', 'htlc-metadata',
   'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
 ];
 
-test('LIVE_MISSIONS: urutan persis — 7 misi terblokir sebelum epochs/htlc-refund, transfer-insufficient terakhir', () => {
+test('LIVE_MISSIONS: urutan persis — htlc-claim sesudah validator-publication, sebelum epochs; transfer-insufficient terakhir', () => {
   assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
     'v1-result-codes',
     'endpoints',
-    'htlc-claim',
     'htlc-multisig',
     'transfers',
     'htlc-metadata',
     'htlc-broadcast',
     'htlc-app-fees',
     'validator-publication',
+    'htlc-claim',
     'epochs',
     'htlc-refund',
     'transfer-insufficient',
   ]);
+});
+
+test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis lain (selain ekor) jalan duluan', () => {
+  const ids = LIVE_MISSIONS.map(m => m.id);
+  const claimIdx = ids.indexOf('htlc-claim');
+  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'htlc-broadcast', 'htlc-app-fees', 'validator-publication']) {
+    assert.ok(ids.indexOf(id) < claimIdx, `${id} harus sebelum htlc-claim`);
+  }
+  // Claim tetap sebelum ekor yang kegagalannya meninggalkan
+  // cleanupPending, supaya tidak ikut terblokir ekor itu.
+  for (const id of ['epochs', 'htlc-refund', 'transfer-insufficient']) {
+    assert.ok(claimIdx < ids.indexOf(id), `htlc-claim harus sebelum ${id}`);
+  }
 });
 
 test('LIVE_MISSIONS: tiga terakhir epochs, htlc-refund, transfer-insufficient (terakhir persis)', () => {

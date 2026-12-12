@@ -25,18 +25,22 @@
 //   -> challenge_mission_run SEMUA misi live-testnet dalam budget
 //      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33).
 //      URUTAN (perbaikan 8 Des 2026, izin user 17:37 WIB lalu
-//      21:08 WIB — daftar persisnya LIVE_MISSIONS di
-//      mission-outcome.mjs): v1-result-codes, endpoints, lalu 7
-//      misi yang selalu terblokir di run 2–4 (htlc-claim,
+//      21:08 WIB; htlc-claim dipindah 12 Des 2026 izin user
+//      09:02 WIB — daftar persisnya LIVE_MISSIONS di
+//      mission-outcome.mjs): v1-result-codes, endpoints, lalu
 //      htlc-multisig, transfers, htlc-metadata, htlc-broadcast,
-//      htlc-app-fees, validator-publication), lalu epochs +
-//      htlc-refund (keduanya timeout menunggu signed refund epoch
-//      dan fail htlc-refund meninggalkan cleanupPending yang
-//      memblokir semua misi berikut), dan transfer-insufficient
-//      PALING AKHIR — misi itu gagal 2 run berturut-turut (run 5
-//      & 6) karena lag sinkronisasi node publik dan memblokir 9
-//      misi lain, jadi misi lain dicoba dulu dan node punya waktu
-//      sync lebih lama.
+//      htlc-app-fees, validator-publication, lalu htlc-claim
+//      (gagal 5 run beruntun 44–48 sebagai misi tulis pertama
+//      karena lag sync node/validator; dipindah ke belakang
+//      misi tulis lain supaya node lebih sinkron dan
+//      cleanupPending-nya tidak memblokir misi lain), lalu
+//      epochs + htlc-refund (keduanya timeout menunggu signed
+//      refund epoch dan fail htlc-refund meninggalkan
+//      cleanupPending yang memblokir semua misi berikut), dan
+//      transfer-insufficient PALING AKHIR — misi itu gagal 2 run
+//      berturut-turut (run 5 & 6) karena lag sinkronisasi node
+//      publik dan memblokir 9 misi lain, jadi misi lain dicoba
+//      dulu dan node punya waktu sync lebih lama.
 //      SEQUENCING (perbaikan run
 //      47999717288): SATU PER SATU; sesudah tiap misi poll
 //      mission_list sampai tidak ada 'running' (mission_stop bila
@@ -109,8 +113,8 @@ const POLL_INTERVAL_MS = 30_000;
 const POLL_MAX = 20;
 // LIVE_MISSIONS (daftar + urutan + confirmTnk/maxFee) ada di
 // trac-test/mission-outcome.mjs supaya urutannya bisa di-unit-test:
-// 7 misi yang selalu terblokir jalan SEBELUM epochs/htlc-refund,
-// epochs + htlc-refund paling akhir (perbaikan 8 Des 2026).
+// misi tulis jalan SEBELUM epochs/htlc-refund, htlc-claim sesudah
+// validator-publication (perbaikan 8 + 12 Des 2026).
 const MISSION_BUDGET_TNK = 1.59; // sisa budget autopilot 1,92 TNK dikurangi join validator 0,33 TNK (13:31 WIB). Total fee misi run ini tidak boleh melebihi ini.
 const BALANCE_FLOOR_TNK = 0.03; // saldo wallet tidak boleh turun di bawah ini (reserve unstake)
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
@@ -119,8 +123,9 @@ const AUTOPILOT_OBSERVE_POLLS = 10; // x 60 dtk = 10 mnt observasi
 // Perbaikan 12 Des 2026 (run 44–47, izin user 08:33 WIB):
 // - Sync-soak sebelum misi tulis pertama: node runner mulai dari
 //   nol, flag synced menyala ~30 dtk padahal node tertinggal
-//   ~3–5 ribu entri dari head; htlc-claim (misi tulis pertama)
-//   FAIL konfirmasi-pending 3 run berturut-turut. Soak mem-poll
+//   ~3–5 ribu entri dari head; htlc-claim (saat itu misi tulis
+//   pertama, sejak 12 Des 2026 dipindah ke posisi 9) FAIL
+//   konfirmasi-pending 3 run berturut-turut. Soak mem-poll
 //   panjang signed sampai pertumbuhannya trickle (node di head)
 //   atau batas 6 mnt — lihat soakDecision di mission-outcome.mjs.
 // - Retry penolakan RESULT_CODE_NODE_HAS_NO_WRITE_ACCESS (run 47):
@@ -540,8 +545,9 @@ log('saldo awal Challenge:', result.startBalance);
 let feesSpent = 0;
 
 // 12. Jalankan SEMUA misi live-testnet dalam budget sisa 1,59 TNK
-//     (urutan LIVE_MISSIONS: 7 misi yang selalu terblokir sebelum
-//     epochs/htlc-refund, epochs + htlc-refund paling akhir),
+//     (urutan LIVE_MISSIONS: misi tulis sebelum epochs/htlc-refund,
+//     htlc-claim sesudah validator-publication, epochs +
+//     htlc-refund + transfer-insufficient paling akhir),
 //     SATU PER SATU dengan
 //     sequencing ketat (pelajaran run 47999717288): sesudah tiap
 //     mission_run, poll mission_list sampai TIDAK ADA misi berstatus
