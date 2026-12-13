@@ -163,27 +163,27 @@ const PREVIOUSLY_BLOCKED = [
   'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
 ];
 
-test('LIVE_MISSIONS: urutan persis — htlc-claim sesudah validator-publication, sebelum epochs; transfer-insufficient terakhir', () => {
+test('LIVE_MISSIONS: urutan persis — htlc-claim sesudah validator-publication, sebelum epochs; htlc-broadcast terakhir', () => {
   assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
     'v1-result-codes',
     'endpoints',
     'htlc-multisig',
     'transfers',
     'htlc-metadata',
-    'htlc-broadcast',
     'htlc-app-fees',
     'validator-publication',
     'htlc-claim',
     'epochs',
     'htlc-refund',
     'transfer-insufficient',
+    'htlc-broadcast',
   ]);
 });
 
 test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis lain (selain ekor) jalan duluan', () => {
   const ids = LIVE_MISSIONS.map(m => m.id);
   const claimIdx = ids.indexOf('htlc-claim');
-  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'htlc-broadcast', 'htlc-app-fees', 'validator-publication']) {
+  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'htlc-app-fees', 'validator-publication']) {
     assert.ok(ids.indexOf(id) < claimIdx, `${id} harus sebelum htlc-claim`);
   }
   // Claim tetap sebelum ekor yang kegagalannya meninggalkan
@@ -193,12 +193,16 @@ test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis la
   }
 });
 
-test('LIVE_MISSIONS: tiga terakhir epochs, htlc-refund, transfer-insufficient (terakhir persis)', () => {
+test('LIVE_MISSIONS: empat terakhir epochs, htlc-refund, transfer-insufficient, htlc-broadcast (terakhir persis)', () => {
   const ids = LIVE_MISSIONS.map(m => m.id);
-  assert.equal(ids[ids.length - 3], 'epochs');
-  assert.equal(ids[ids.length - 2], 'htlc-refund');
-  assert.equal(ids[ids.length - 1], 'transfer-insufficient');
-  for (const id of PREVIOUSLY_BLOCKED) {
+  assert.equal(ids[ids.length - 4], 'epochs');
+  assert.equal(ids[ids.length - 3], 'htlc-refund');
+  assert.equal(ids[ids.length - 2], 'transfer-insufficient');
+  assert.equal(ids[ids.length - 1], 'htlc-broadcast');
+  // Perbaikan 13 Des 2026 (izin user 08:26 WIB sesudah run 60):
+  // htlc-broadcast terminal blocked run 56–60, dipindah paling
+  // akhir — pengecualian dari aturan "sebelum ekor" di bawah.
+  for (const id of PREVIOUSLY_BLOCKED.filter(id => id !== 'htlc-broadcast')) {
     assert.ok(ids.indexOf(id) < ids.indexOf('epochs'), `${id} harus sebelum epochs`);
     assert.ok(ids.indexOf(id) < ids.indexOf('htlc-refund'), `${id} harus sebelum htlc-refund`);
     assert.ok(ids.indexOf(id) < ids.indexOf('transfer-insufficient'), `${id} harus sebelum transfer-insufficient`);

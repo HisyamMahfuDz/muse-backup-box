@@ -26,9 +26,10 @@
 //      misi 1,59 TNK (sisa 1,92 dikurangi join validator 0,33).
 //      URUTAN (perbaikan 8 Des 2026, izin user 17:37 WIB lalu
 //      21:08 WIB; htlc-claim dipindah 12 Des 2026 izin user
-//      09:02 WIB — daftar persisnya LIVE_MISSIONS di
-//      mission-outcome.mjs): v1-result-codes, endpoints, lalu
-//      htlc-multisig, transfers, htlc-metadata, htlc-broadcast,
+//      09:02 WIB; htlc-broadcast dipindah paling akhir 13 Des
+//      2026 izin user 08:26 WIB — daftar persisnya LIVE_MISSIONS
+//      di mission-outcome.mjs): v1-result-codes, endpoints, lalu
+//      htlc-multisig, transfers, htlc-metadata,
 //      htlc-app-fees, validator-publication, lalu htlc-claim
 //      (gagal 5 run beruntun 44–48 sebagai misi tulis pertama
 //      karena lag sync node/validator; dipindah ke belakang
@@ -36,11 +37,12 @@
 //      cleanupPending-nya tidak memblokir misi lain), lalu
 //      epochs + htlc-refund (keduanya timeout menunggu signed
 //      refund epoch dan fail htlc-refund meninggalkan
-//      cleanupPending yang memblokir semua misi berikut), dan
-//      transfer-insufficient PALING AKHIR — misi itu gagal 2 run
-//      berturut-turut (run 5 & 6) karena lag sinkronisasi node
-//      publik dan memblokir 9 misi lain, jadi misi lain dicoba
-//      dulu dan node punya waktu sync lebih lama.
+//      cleanupPending yang memblokir semua misi berikut),
+//      transfer-insufficient (gagal 2 run berturut-turut run 5
+//      & 6 karena lag sinkronisasi node publik dan memblokir 9
+//      misi lain), dan htlc-broadcast PALING AKHIR — terminal
+//      blocked (return TNK pending) di run 56–60 dan mengunci
+//      semua misi sesudahnya, jadi misi lain dicoba dulu.
 //      SEQUENCING (perbaikan run
 //      47999717288): SATU PER SATU; sesudah tiap misi poll
 //      mission_list sampai tidak ada 'running' (mission_stop bila
@@ -114,7 +116,8 @@ const POLL_MAX = 20;
 // LIVE_MISSIONS (daftar + urutan + confirmTnk/maxFee) ada di
 // trac-test/mission-outcome.mjs supaya urutannya bisa di-unit-test:
 // misi tulis jalan SEBELUM epochs/htlc-refund, htlc-claim sesudah
-// validator-publication (perbaikan 8 + 12 Des 2026).
+// validator-publication, htlc-broadcast paling akhir
+// (perbaikan 8 + 12 + 13 Des 2026).
 const MISSION_BUDGET_TNK = 1.59; // sisa budget autopilot 1,92 TNK dikurangi join validator 0,33 TNK (13:31 WIB). Total fee misi run ini tidak boleh melebihi ini.
 const BALANCE_FLOOR_TNK = 0.03; // saldo wallet tidak boleh turun di bawah ini (reserve unstake)
 const EXPECTED_WALLET = 'testtrac13ptlm8lr080c9hyngaqdn04wpwawyt7z7q9vfjxjz08h25k49etqqfnu94';
@@ -547,7 +550,8 @@ let feesSpent = 0;
 // 12. Jalankan SEMUA misi live-testnet dalam budget sisa 1,59 TNK
 //     (urutan LIVE_MISSIONS: misi tulis sebelum epochs/htlc-refund,
 //     htlc-claim sesudah validator-publication, epochs +
-//     htlc-refund + transfer-insufficient paling akhir),
+//     htlc-refund + transfer-insufficient + htlc-broadcast
+//     paling akhir),
 //     SATU PER SATU dengan
 //     sequencing ketat (pelajaran run 47999717288): sesudah tiap
 //     mission_run, poll mission_list sampai TIDAK ADA misi berstatus

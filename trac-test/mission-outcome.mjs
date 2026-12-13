@@ -58,19 +58,37 @@
 // htlc-refund) tidak ikut memblokir claim; sebaliknya bila claim
 // gagal lagi, yang terblokir hanya ekor yang sama seperti dulu.
 // Sync-soak + retry write-access dari commit 7529ac4 dipertahankan.
+//
+// URUTAN BARU htlc-broadcast (perbaikan 13 Des 2026, izin user
+// 08:26 WIB sesudah run 60): htlc-broadcast dipindah dari posisi
+// 6 ke PALING AKHIR (sesudah transfer-insufficient). Alasan:
+// run 56–60 htlc-broadcast terminal blocked (return TNK pending,
+// cleanupPending) dan mengunci semua misi sesudahnya
+// (htlc-app-fees, validator-publication, htlc-claim, epochs,
+// htlc-refund, transfer-insufficient + autopilot tidak pernah
+// tercapai meski saldo cukup). Preseden yang sama dengan
+// transfer-insufficient (8 Des) dan htlc-claim (12 Des). Aman
+// dipindah: tiap mission_run mandiri, tidak ada ketergantungan
+// urutan antar-misi yang terdokumentasi, dan htlc-broadcast
+// sudah pernah PASS (run 47; run 60 dihitung PASS tapi terminal
+// blocked). Catatan trade-off yang sama seperti
+// transfer-insufficient dulu: bila misi ekor sebelumnya
+// meninggalkan cleanupPending, htlc-broadcast bisa ikut
+// terblokir di run itu — diterima, karena tujuannya membuka
+// jalan bagi misi lain yang belum pernah tercapai.
 export const LIVE_MISSIONS = [
   { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
   { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
   { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
-  { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
   { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
   { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'epochs', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
   { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
+  { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
 ];
 
 export const MISSION_STATUSES = ['pass', 'fail', 'blocked', 'skipped'];
