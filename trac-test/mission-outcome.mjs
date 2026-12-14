@@ -96,15 +96,29 @@
 // idle panjang, sisanya dicatat skipped-rotasi — bukan
 // blocked berantai.
 export const EPOCH_MISSIONS = ['epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees'];
+// Perbaikan 14 Des 2026 malam (run 84-85): SEMUA misi HTLC bisa
+// meninggalkan escrow/cleanupPending bila tx ditolak invalid
+// payload (run 84 htlc-metadata, run 85 htlc-multisig) dan
+// cleanupPending adalah kunci GLOBAL — mission_run lain pasti
+// blocked sesudahnya, tidak ada urutan yang bisa menembusnya.
+// Solusi: misi non-escrow dulu, autopilot sebelum ekor, lalu
+// SATU misi escrow per run bergilir paling akhir; sisanya
+// skipped-rotasi dan dilanjut run berikut sesudah epoch refund.
+export const ESCROW_MISSIONS = ['htlc-multisig', 'htlc-metadata', 'htlc-claim', 'epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees'];
+export function escrowTailForRun(epoch) {
+  const n = Number(epoch);
+  if (!Number.isFinite(n)) return ESCROW_MISSIONS[0];
+  return ESCROW_MISSIONS[Math.abs(Math.trunc(n)) % ESCROW_MISSIONS.length];
+}
 export const LIVE_MISSIONS = [
   { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
   { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
-  { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
-  { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
-  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
+  { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'epochs', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
   { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },

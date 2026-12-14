@@ -16,6 +16,8 @@ import {
   soakDecision,
   EPOCH_MISSIONS,
   epochTailForRun,
+  ESCROW_MISSIONS,
+  escrowTailForRun,
 } from './mission-outcome.mjs';
 
 // Fixture: respons blocked persis seperti di autopilot-run2-result.json
@@ -165,48 +167,18 @@ const PREVIOUSLY_BLOCKED = [
   'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
 ];
 
-test('LIVE_MISSIONS: urutan persis — non-epoch dulu, ekor epoch terakhir, htlc-app-fees paling akhir (14 Des malam)', () => {
+test('LIVE_MISSIONS: urutan persis — non-escrow dulu, ekor escrow terakhir (run 84-85)', () => {
   assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
-    'v1-result-codes',
-    'endpoints',
-    'htlc-multisig',
-    'transfers',
-    'htlc-metadata',
-    'validator-publication',
-    'htlc-claim',
-    'transfer-insufficient',
-    'epochs',
-    'htlc-refund',
-    'htlc-broadcast',
-    'htlc-app-fees',
+    'v1-result-codes', 'endpoints', 'transfers', 'validator-publication',
+    'transfer-insufficient', 'htlc-multisig', 'htlc-metadata', 'htlc-claim',
+    'epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees',
   ]);
+  assert.deepEqual(LIVE_MISSIONS.slice(5).map(m => m.id), ESCROW_MISSIONS);
+  assert.equal(escrowTailForRun(1687), ESCROW_MISSIONS[1687 % 7]);
+  assert.equal(escrowTailForRun(null), 'htlc-multisig');
 });
 
-test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis lain (selain ekor) jalan duluan', () => {
-  const ids = LIVE_MISSIONS.map(m => m.id);
-  const claimIdx = ids.indexOf('htlc-claim');
-  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'validator-publication']) {
-    assert.ok(ids.indexOf(id) < claimIdx, `${id} harus sebelum htlc-claim`);
-  }
-  // Claim tetap sebelum ekor yang kegagalannya meninggalkan
-  // cleanupPending, supaya tidak ikut terblokir ekor itu.
-  for (const id of ['epochs', 'htlc-refund', 'transfer-insufficient']) {
-    assert.ok(claimIdx < ids.indexOf(id), `htlc-claim harus sebelum ${id}`);
-  }
-});
 
-test('LIVE_MISSIONS: empat terakhir = ekor epoch persis EPOCH_MISSIONS, semua non-epoch sebelum ekor', () => {
-  const ids = LIVE_MISSIONS.map(m => m.id);
-  assert.deepEqual(ids.slice(-4), EPOCH_MISSIONS);
-  assert.deepEqual(EPOCH_MISSIONS, ['epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees']);
-  for (const id of ids.slice(0, -4)) {
-    assert.ok(!EPOCH_MISSIONS.includes(id), `${id} bukan misi ekor epoch`);
-  }
-  // validator-publication + htlc-claim kini dicoba sebelum ekor
-  // (dulu terblokir htlc-app-fees di posisi 6, run 63-82).
-  assert.ok(ids.indexOf('validator-publication') < ids.indexOf('epochs'));
-  assert.ok(ids.indexOf('htlc-claim') < ids.indexOf('epochs'));
-});
 
 test('epochTailForRun: bergilir dari nomor epoch, fallback epochs', () => {
   assert.equal(epochTailForRun(1684), 'epochs');

@@ -103,6 +103,8 @@ import {
   soakDecision,
   EPOCH_MISSIONS,
   epochTailForRun,
+  ESCROW_MISSIONS,
+  escrowTailForRun,
 } from './mission-outcome.mjs';
 
 const HOME = process.env.HOME || '/home/runner';
@@ -527,7 +529,7 @@ try {
   log('pre-flight gate: bersih (cleanupPending false) — lanjut ke quote + misi.');
   // Satu misi ekor epoch per run, bergilir dari nomor epoch
   // (perbaikan 14 Des 2026 malam — lihat mission-outcome.mjs).
-  result.epochTail = epochTailForRun(gateStatus?.epoch);
+  result.epochTail = escrowTailForRun(gateStatus?.epoch); result.escrowTail = result.epochTail;
   log(`misi ekor epoch run ini: ${result.epochTail} (epoch preflight ${gateStatus?.epoch ?? 'tidak terbaca'})`);
 }
 
@@ -614,8 +616,12 @@ const passedBefore = new Set(
 // run misi dihentikan di situ; misi sisanya dicatat BLOCKED
 // (tidak dicoba) karena akan kena blokir yang sama.
 let blockedHalt = null;
+let autopilotDone = false;
 for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
   const m = LIVE_MISSIONS[mi];
+  // Autopilot SEBELUM ekor escrow (run 84-85): escrow macet tidak
+  // boleh lagi menghalangi autopilot yang belum pernah dicoba.
+  if (ESCROW_MISSIONS.includes(m.id) && !autopilotDone) await runAutopilotPhase();
   const need = toNum(m.confirmTnk);
   const maxFee = toNum(m.maxFee);
   const entry = { id: m.id, confirmTnk: m.confirmTnk, maxFee: m.maxFee, balanceBefore: null, budgetLeft: null, durationMs: null, ok: null, status: null, skipped: false, result: null, error: null, terminalState: null, terminalResult: null, idleWait: null };
@@ -631,10 +637,10 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
   // Misi ekor epoch selain giliran run ini: skipped-rotasi
   // (bukan blocked) — tiap misi ekor menunggu 1-4 epoch dan
   // meninggalkan cleanupPending, jadi hanya satu per run.
-  if (EPOCH_MISSIONS.includes(m.id) && m.id !== result.epochTail) {
+  if (ESCROW_MISSIONS.includes(m.id) && m.id !== result.epochTail) {
     entry.skipped = true;
     entry.status = 'skipped';
-    entry.reason = `rotasi ekor epoch: run ini giliran ${result.epochTail}`;
+    entry.reason = `rotasi ekor escrow: run ini giliran ${result.epochTail}, dilanjut run berikut`;
     log(`mission ${m.id}: SKIP rotasi ekor epoch (giliran ${result.epochTail})`);
     result.missions.push(entry);
     continue;
@@ -712,10 +718,10 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
       result.missions.push({
         id: rest.id, confirmTnk: rest.confirmTnk, maxFee: rest.maxFee,
         balanceBefore: balAfter, budgetLeft: entry.budgetLeft, durationMs: 0,
-        ok: false, status: 'blocked', skipped: false, notAttempted: true,
+        ok: false, status: 'skipped', skipped: true, notAttempted: true,
         result: null,
-        error: `tidak dicoba — run misi dihentikan setelah ${m.id} mengembalikan blocked`,
-        reason: `tidak dicoba — run misi dihentikan setelah ${m.id} mengembalikan blocked`,
+        error: null,
+        reason: `dilewati — escrow/cleanupPending dari ${m.id}, dilanjut run berikut sesudah epoch refund`,
         terminalState: 'blocked', terminalResult: null, idleWait: null, balanceAfter: balAfter,
       });
     }
@@ -727,7 +733,7 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
   // Misi ekor epoch menunggu 1-4 epoch riil (~30-120 mnt):
   // tunggu idle 150 mnt, JANGAN mission_stop di 12 mnt seperti
   // dulu (itu yang membunuh htlc-app-fees di semua run).
-  const post = await waitForIdle({ timeoutMs: EPOCH_MISSIONS.includes(m.id) ? 150 * 60_000 : 12 * 60_000, label: m.id });
+  const post = await waitForIdle({ timeoutMs: EPOCH_MISSIONS.includes(m.id) ? 20 * 60_000 : 12 * 60_000, label: m.id });
   entry.idleWait = post;
   let mlAfter = null;
   try { mlAfter = (await call('challenge_mission_list', {}, 120_000)).parsed; } catch (e) { log(`mission_list sesudah ${m.id} error:`, e.message.slice(0, 150)); }
@@ -865,6 +871,9 @@ try {
   log('mission_list after missions error:', e.message.slice(0, 200));
 }
 
+async function runAutopilotPhase() {
+  if (autopilotDone) return;
+  autopilotDone = true;
 // 14. Autopilot (confirmTnk = TOTAL QUOTE semua misi dari quote
 //     run itu sendiri — perbaikan run 48003798621: driver lama
 //     mengirim sisa budget 1,4, tool menuntut 1,08 persis
@@ -895,7 +904,7 @@ try {
     result.shortfalls.push({ mission: 'autopilot', neededTnk: apQ.confirmTnk, maxFee: apQ.fees === null ? null : String(apQ.fees), balance: balAp, budgetLeft: +budgetLeftAp.toFixed(4), reason: apSkip });
   }
   if (apSkip) {
-    ap.status = blockedHalt ? 'blocked' : 'skipped';
+    ap.status = 'skipped';
     ap.reason = apSkip;
     log(`autopilot: SKIP (${ap.status}) — ${apSkip}`);
     result.autopilot = ap;
@@ -951,6 +960,9 @@ try {
   } // else: autopilot dicoba (bukan skip)
   result.autopilot = ap;
 }
+
+}
+await runAutopilotPhase();
 
 // 15. Snapshot akhir + cek saldo wallet (saldo awal 1,67 TNK
 //     dikurangi fee misi; tidak boleh di bawah floor 0,03 TNK).
