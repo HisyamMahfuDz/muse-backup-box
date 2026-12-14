@@ -14,6 +14,8 @@ import {
   fmtTnk,
   isRetryableWriteAccessFail,
   soakDecision,
+  EPOCH_MISSIONS,
+  epochTailForRun,
 } from './mission-outcome.mjs';
 
 // Fixture: respons blocked persis seperti di autopilot-run2-result.json
@@ -163,27 +165,27 @@ const PREVIOUSLY_BLOCKED = [
   'htlc-broadcast', 'htlc-app-fees', 'validator-publication',
 ];
 
-test('LIVE_MISSIONS: urutan persis — htlc-claim sesudah validator-publication, sebelum epochs; htlc-broadcast terakhir', () => {
+test('LIVE_MISSIONS: urutan persis — non-epoch dulu, ekor epoch terakhir, htlc-app-fees paling akhir (14 Des malam)', () => {
   assert.deepEqual(LIVE_MISSIONS.map(m => m.id), [
     'v1-result-codes',
     'endpoints',
     'htlc-multisig',
     'transfers',
     'htlc-metadata',
-    'htlc-app-fees',
     'validator-publication',
     'htlc-claim',
+    'transfer-insufficient',
     'epochs',
     'htlc-refund',
-    'transfer-insufficient',
     'htlc-broadcast',
+    'htlc-app-fees',
   ]);
 });
 
 test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis lain (selain ekor) jalan duluan', () => {
   const ids = LIVE_MISSIONS.map(m => m.id);
   const claimIdx = ids.indexOf('htlc-claim');
-  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'htlc-app-fees', 'validator-publication']) {
+  for (const id of ['htlc-multisig', 'transfers', 'htlc-metadata', 'validator-publication']) {
     assert.ok(ids.indexOf(id) < claimIdx, `${id} harus sebelum htlc-claim`);
   }
   // Claim tetap sebelum ekor yang kegagalannya meninggalkan
@@ -193,20 +195,35 @@ test('LIVE_MISSIONS: htlc-claim bukan misi tulis pertama — semua misi tulis la
   }
 });
 
-test('LIVE_MISSIONS: empat terakhir epochs, htlc-refund, transfer-insufficient, htlc-broadcast (terakhir persis)', () => {
+test('LIVE_MISSIONS: empat terakhir = ekor epoch persis EPOCH_MISSIONS, semua non-epoch sebelum ekor', () => {
   const ids = LIVE_MISSIONS.map(m => m.id);
-  assert.equal(ids[ids.length - 4], 'epochs');
-  assert.equal(ids[ids.length - 3], 'htlc-refund');
-  assert.equal(ids[ids.length - 2], 'transfer-insufficient');
-  assert.equal(ids[ids.length - 1], 'htlc-broadcast');
-  // Perbaikan 13 Des 2026 (izin user 08:26 WIB sesudah run 60):
-  // htlc-broadcast terminal blocked run 56–60, dipindah paling
-  // akhir — pengecualian dari aturan "sebelum ekor" di bawah.
-  for (const id of PREVIOUSLY_BLOCKED.filter(id => id !== 'htlc-broadcast')) {
-    assert.ok(ids.indexOf(id) < ids.indexOf('epochs'), `${id} harus sebelum epochs`);
-    assert.ok(ids.indexOf(id) < ids.indexOf('htlc-refund'), `${id} harus sebelum htlc-refund`);
-    assert.ok(ids.indexOf(id) < ids.indexOf('transfer-insufficient'), `${id} harus sebelum transfer-insufficient`);
+  assert.deepEqual(ids.slice(-4), EPOCH_MISSIONS);
+  assert.deepEqual(EPOCH_MISSIONS, ['epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees']);
+  for (const id of ids.slice(0, -4)) {
+    assert.ok(!EPOCH_MISSIONS.includes(id), `${id} bukan misi ekor epoch`);
   }
+  // validator-publication + htlc-claim kini dicoba sebelum ekor
+  // (dulu terblokir htlc-app-fees di posisi 6, run 63-82).
+  assert.ok(ids.indexOf('validator-publication') < ids.indexOf('epochs'));
+  assert.ok(ids.indexOf('htlc-claim') < ids.indexOf('epochs'));
+});
+
+test('epochTailForRun: bergilir dari nomor epoch, fallback epochs', () => {
+  assert.equal(epochTailForRun(1684), 'epochs');
+  assert.equal(epochTailForRun(1685), 'htlc-refund');
+  assert.equal(epochTailForRun(1686), 'htlc-broadcast');
+  assert.equal(epochTailForRun(1687), 'htlc-app-fees');
+  assert.equal(epochTailForRun(null), 'epochs');
+  assert.equal(epochTailForRun(undefined), 'epochs');
+});
+
+test('classifyMissionCall: terminal blocked BUKAN pass (htlc-app-fees run 63-82)', () => {
+  const c = classifyMissionCall({
+    callResult: {}, terminalState: 'blocked', idle: true,
+    terminalMessage: 'The mission stopped or reached its time budget. Testnet TNK return is pending.',
+  });
+  assert.equal(c.status, 'blocked');
+  assert.equal(c.ok, false);
 });
 
 test('LIVE_MISSIONS: 12 misi unik, confirmTnk/maxFee tidak berubah dari urutan lama', () => {

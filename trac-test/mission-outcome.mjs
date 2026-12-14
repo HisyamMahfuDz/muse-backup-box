@@ -76,20 +76,53 @@
 // meninggalkan cleanupPending, htlc-broadcast bisa ikut
 // terblokir di run itu — diterima, karena tujuannya membuka
 // jalan bagi misi lain yang belum pernah tercapai.
+// URUTAN BARU (perbaikan 14 Des 2026 malam, izin user 21:01 WIB
+// sesudah run 78-82): akar macet terbukti dari source Challenge
+// 0.2.16 (htlc-missions.mjs) + data run: htlc-app-fees WAJIB
+// menunggu refundEpoch+1 (lock dibuat di epoch+3, late-claim
+// ditolak sesudahnya) = ~4 epoch; epoch testnet riil ~30 mnt
+// (run 78 epoch 1668 -> run 82 epoch 1683 dalam 8 jam), jadi
+// misi itu butuh ~2 jam. Driver lama menghentikannya lewat
+// mission_stop sesudah idle 12 mnt (terminal blocked, cleanup-
+// Pending), lalu misi sesudahnya (validator-publication dst)
+// kena blocked dan driver menghalt SEMUA sisa + autopilot.
+// htlc-app-fees tidak pernah terminal pass di 82 run. Perlakuan
+// sama seperti htlc-broadcast (13 Des): misi yang menunggu
+// epoch (epochs, htlc-refund, htlc-broadcast, htlc-app-fees)
+// SEMUA di ekor, sesudah semua misi non-epoch
+// (validator-publication, htlc-claim, transfer-insufficient
+// kini dicoba sebelum ekor epoch). Driver menjalankan SATU
+// misi ekor per run bergilir (epochTailForRun) dengan tunggu
+// idle panjang, sisanya dicatat skipped-rotasi — bukan
+// blocked berantai.
+export const EPOCH_MISSIONS = ['epochs', 'htlc-refund', 'htlc-broadcast', 'htlc-app-fees'];
 export const LIVE_MISSIONS = [
   { id: 'v1-result-codes', confirmTnk: '0', maxFee: '0' },
   { id: 'endpoints', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-multisig', confirmTnk: '0.16', maxFee: '0.06' },
   { id: 'transfers', confirmTnk: '0.19', maxFee: '0.09' },
   { id: 'htlc-metadata', confirmTnk: '0.29', maxFee: '0.09' },
-  { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
   { id: 'validator-publication', confirmTnk: '0.42', maxFee: '0.12' },
   { id: 'htlc-claim', confirmTnk: '0.16', maxFee: '0.06' },
+  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
   { id: 'epochs', confirmTnk: '0', maxFee: '0' },
   { id: 'htlc-refund', confirmTnk: '0.13', maxFee: '0.03' },
-  { id: 'transfer-insufficient', confirmTnk: '0.13', maxFee: '0.09' },
   { id: 'htlc-broadcast', confirmTnk: '0.29', maxFee: '0.09' },
+  { id: 'htlc-app-fees', confirmTnk: '0.39', maxFee: '0.15' },
 ];
+
+// Misi ekor epoch yang dijalankan run ini: bergilir berdasarkan
+// nomor epoch saat preflight (epoch naik ~4 per 2 jam, run tiap
+// 2 jam -> giliran berputar). Tanpa epoch terbaca -> epochs
+// (gratis, paling ringan). Hanya SATU yang dicoba per run:
+// tiap misi ekor menunggu 1-4 epoch (~30-120 mnt) dan
+// meninggalkan cleanupPending, jadi menjalankannya berurutan
+// dalam satu run mustahil tuntas; yang lain skipped-rotasi.
+export function epochTailForRun(epoch) {
+  const n = Number(epoch);
+  if (!Number.isFinite(n)) return EPOCH_MISSIONS[0];
+  return EPOCH_MISSIONS[Math.abs(Math.trunc(n)) % EPOCH_MISSIONS.length];
+}
 
 export const MISSION_STATUSES = ['pass', 'fail', 'blocked', 'skipped'];
 
@@ -142,6 +175,13 @@ export function classifyMissionCall({ callResult = null, callError = null, termi
       ok: false,
       error: `misi masih running setelah tunggu ${waitedMs}ms + mission_stop`,
     };
+  }
+  if (terminalState === 'blocked') {
+    // Terminal blocked (mis. htlc-app-fees run 63-82: misi
+    // dihentikan/kehabisan budget waktu, return TNK pending)
+    // BUKAN pass — driver lama menghitungnya PASS sehingga
+    // laporan 6 PASS menyembunyikan macetnya.
+    return { status: 'blocked', ok: false, error: `terminal blocked: ${terminalMessage ?? ''}`.slice(0, 500) };
   }
   if (terminalState === 'pass') return { status: 'pass', ok: true, error: null };
   if (terminalState === 'fail') {

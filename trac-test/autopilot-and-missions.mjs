@@ -101,6 +101,8 @@ import {
   summarizeMissions,
   isRetryableWriteAccessFail,
   soakDecision,
+  EPOCH_MISSIONS,
+  epochTailForRun,
 } from './mission-outcome.mjs';
 
 const HOME = process.env.HOME || '/home/runner';
@@ -523,6 +525,10 @@ try {
   }
   result.preflightGate = { pending: false, missionId: gate.missionId, reason: null };
   log('pre-flight gate: bersih (cleanupPending false) — lanjut ke quote + misi.');
+  // Satu misi ekor epoch per run, bergilir dari nomor epoch
+  // (perbaikan 14 Des 2026 malam — lihat mission-outcome.mjs).
+  result.epochTail = epochTailForRun(gateStatus?.epoch);
+  log(`misi ekor epoch run ini: ${result.epochTail} (epoch preflight ${gateStatus?.epoch ?? 'tidak terbaca'})`);
 }
 
 // 11. Quote preflight (best-effort, informatif saja — nilai panel
@@ -622,6 +628,17 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
     result.missions.push(entry);
     continue;
   }
+  // Misi ekor epoch selain giliran run ini: skipped-rotasi
+  // (bukan blocked) — tiap misi ekor menunggu 1-4 epoch dan
+  // meninggalkan cleanupPending, jadi hanya satu per run.
+  if (EPOCH_MISSIONS.includes(m.id) && m.id !== result.epochTail) {
+    entry.skipped = true;
+    entry.status = 'skipped';
+    entry.reason = `rotasi ekor epoch: run ini giliran ${result.epochTail}`;
+    log(`mission ${m.id}: SKIP rotasi ekor epoch (giliran ${result.epochTail})`);
+    result.missions.push(entry);
+    continue;
+  }
   // Safety net: pastikan tidak ada misi yang masih jalan sebelum mulai.
   const pre = await waitForIdle({ timeoutMs: 120_000, label: `pre-${m.id}` });
   if (!pre.idle) {
@@ -707,7 +724,10 @@ for (let mi = 0; mi < LIVE_MISSIONS.length; mi++) {
   // TUNGGU IDLE: mission_run kembali setelah waitSeconds sementara
   // job-nya bisa masih jalan; misi berikut tidak boleh dimulai
   // sebelum mission_list menunjukkan tidak ada 'running'.
-  const post = await waitForIdle({ timeoutMs: 12 * 60_000, label: m.id });
+  // Misi ekor epoch menunggu 1-4 epoch riil (~30-120 mnt):
+  // tunggu idle 150 mnt, JANGAN mission_stop di 12 mnt seperti
+  // dulu (itu yang membunuh htlc-app-fees di semua run).
+  const post = await waitForIdle({ timeoutMs: EPOCH_MISSIONS.includes(m.id) ? 150 * 60_000 : 12 * 60_000, label: m.id });
   entry.idleWait = post;
   let mlAfter = null;
   try { mlAfter = (await call('challenge_mission_list', {}, 120_000)).parsed; } catch (e) { log(`mission_list sesudah ${m.id} error:`, e.message.slice(0, 150)); }
