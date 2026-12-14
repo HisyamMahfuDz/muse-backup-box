@@ -890,6 +890,13 @@ async function runAutopilotPhase() {
   const balAp = await readBalance();
   const budgetLeftAp = Math.max(0, MISSION_BUDGET_TNK - feesSpent);
   const apQ = autopilotConfirmFromQuote(result.quote);
+  // Panel autopilot menuntut confirmTnk persis nilai field-nya
+  // (run 86: quote total 1,02 ditolak, panel minta 1,08).
+  const panelConfirm = result.preflightStatus?.autopilotPanel?.fields?.find(f => f.name === 'confirmTnk')?.value;
+  if (panelConfirm !== undefined && panelConfirm !== null && String(panelConfirm) !== '') {
+    apQ.confirmTnk = String(panelConfirm);
+    apQ.reason = 'confirmTnk dari field panel autopilot';
+  }
   const ap = { args: null, durationMs: null, ok: null, status: null, result: null, error: null, reason: null, quoteConfirm: apQ, observePolls: [] };
   let apSkip = null;
   if (blockedHalt) {
